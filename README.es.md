@@ -2,7 +2,7 @@
 
 [🇬🇧 Read in English](README.md) | 🇪🇸 **Español**
 
-Edición adaptada y endurecida de la skill **Gauntlet Loop** para Google Antigravity. Convierte cualquier objetivo en un prompt breve y listo para usar que fija un referente real verificable, coordina subagentes Constructor y Crítico independiente con contexto limpio, garantiza **comparaciones A/B realmente a ciegas**, limita las rondas automáticamente y cierra con una comprobación global de integración.
+Edición adaptada y endurecida de la skill **Gauntlet Loop** para Google Antigravity. Convierte cualquier objetivo en un prompt breve y listo para usar que fija un referente real verificable, prepara un arnés de evidencia antes de la ronda 1, coordina subagentes Constructor y Crítico independiente con contexto limpio, garantiza **comparaciones A/B realmente a ciegas (un archivo o lotes multivista)**, protege frente a regresiones silenciosas, limita las rondas con entrega ordenada para revisión humana y cierra con una puerta de integración y un informe HTML autocontenido.
 
 > **Créditos:** La técnica *Gauntlet Loop* es de [Matt Shumer](https://github.com/mshumer) ([Claude of Duty](https://github.com/mshumer/Claude-of-Duty)). El empaquetado original como skill para Claude Code es de Jay E en [RoboNuggets](https://robonuggets.com) ([`robonuggets/gauntlet-loop`](https://github.com/robonuggets/gauntlet-loop)). Licencia **CC BY 4.0**.
 
@@ -11,10 +11,13 @@ Edición adaptada y endurecida de la skill **Gauntlet Loop** para Google Antigra
 | Aspecto | Original (`robonuggets/gauntlet-loop`) | Edición Antigravity (este repo) |
 |---|---|---|
 | Orquestación | `/loop` y `ultracode` de Claude Code | `invoke_subagent` / `run_workflow` nativos (combinable con `/goal`) |
-| Comparación a ciegas | Solo instrucción en el prompt | [`scripts/blind_pair.py`](skills/gauntlet-loop/scripts/blind_pair.py) copia los bytes a `option_A` / `option_B` neutros con manifiesto sellado |
-| Comprobación del referente | Se da por accesible | **Pre-flight fetch obligatorio**: se detiene si hay login, anti-bot o fallo de red |
-| Freno de coste | Sin límite por defecto | **Tope de 5 rondas por pieza** por defecto + **detección de estancamiento** (2 rondas con el mismo fallo) |
-| Calidad de conjunto | Solo pieza a pieza | **Puerta final de integración** (tipos, tests, build, accesibilidad y revisión visual completa) |
+| Modos de trabajo | Solo desde cero | **Desde cero** y **pulido sobre MVP (v1 → v2)** con reglas innegociables de marca y brief |
+| Referente y evidencia | Se da por accesible | **Pre-flight fetch obligatorio** + **arnés de evidencia previo** para capturas o benchmarks idénticos |
+| Comparación a ciegas | Solo instrucción en el prompt | [`scripts/blind_pair.py`](skills/gauntlet-loop/scripts/blind_pair.py) copia los bytes a `option_A` / `option_B` neutros (uno o varios archivos) con manifiesto sellado |
+| Protección antirregresión | Ninguna | **Guardia antirregresión ciega** (`--mode regression`) que compara `Ronda N` frente al mejor candidato acumulado |
+| Disciplina de modelos | Sin especificar | Modelos ligeros (`flash`) solo para captura o apoyo; **el crítico nunca por debajo del constructor** |
+| Freno de coste y cierre | Sin límite por defecto | **Tope de 5 rondas por pieza**, **detección de estancamiento** (2 fallos iguales seguidos) y entrega del mejor candidato para validación humana |
+| Revisión visual y conjunto | Solo pieza a pieza | **Puerta final de integración** + informe HTML **`report`** solo con pares ya revelados (oculta estrictamente los pendientes) |
 | Instalación | Copia manual de carpetas | Instalador [`install.sh`](install.sh) idempotente y sin dependencias (macOS Bash 3.2+ y Linux) |
 
 ## Instalación
@@ -59,36 +62,60 @@ cd gauntlet-loop-antigravity
 En cualquier chat de Antigravity:
 
 ```text
-/gauntlet-loop rehacer la página de precios de mi SaaS; máximo 4 rondas por pieza
+/gauntlet-loop pulir src/pages/Pricing.tsx manteniendo paleta de marca y textos; máximo 4 rondas por pieza
 ```
 
-1. El agente te propone **2 o 3 referentes reales y comprobables** y espera tu elección.
+1. El agente detecta si es un proyecto desde cero o un pulido sobre MVP, te propone **2 o 3 referentes reales y comprobables** y espera tu elección.
 2. Eliges uno (por ejemplo, `"La B"`).
-3. Te devuelve un único prompt compacto (120–190 palabras) listo para una conversación nueva, o puedes responder `"lánzalo aquí"` para ejecutarlo en la misma sesión.
+3. Te devuelve un único prompt compacto (140–210 palabras) con la ruta instalada de `blind_pair.py` — o puedes responder `"lánzalo aquí"` para ejecutarlo en la misma sesión.
 4. Para ejecuciones largas y continuas en una sesión nueva, puedes combinar el prompt con `/goal`.
 
-Tienes tres ejemplos completos en [`skills/gauntlet-loop/references/examples.md`](skills/gauntlet-loop/references/examples.md).
+Tienes cuatro ejemplos completos (incluido pulido de MVP v1 → v2) en [`skills/gauntlet-loop/references/examples.md`](skills/gauntlet-loop/references/examples.md).
 
 ## CLI `blind_pair.py`
 
-Utilidad en Python 3.9+ sin dependencias externas que elimina nombres originales, marcas de tiempo y metadatos antes de que el crítico vea ninguna de las dos versiones:
+Utilidad en Python 3.9+ sin dependencias externas que elimina nombres originales, marcas de tiempo y metadatos antes de que el crítico vea ninguna versión, guarda los veredictos revelados y genera un informe HTML lado a lado autocontenido:
 
 ```bash
-# 1. Preparar option_A y option_B neutros (la salida no revela cuál es cuál)
-python3 skills/gauntlet-loop/scripts/blind_pair.py stage \
+# 1a. Preparar un par simple (la salida no revela roles ni modo)
+python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py stage \
   --bar ref/stripe-pricing.png \
   --candidate out/our-pricing.png \
   --out-dir .blind-staging \
+  --label pricing-hero \
+  --round 1
+
+# 1b. Preparar un lote multivista (repite --bar y --candidate en el mismo orden)
+python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py stage \
+  --bar ref/desktop.png --bar ref/mobile.png \
+  --candidate out/desktop.png --candidate out/mobile.png \
+  --out-dir .blind-staging \
+  --label pricing-hero \
+  --round 1
+
+# 2. Tras el veredicto binario (A o B) del crítico, revelar y guardar la brecha
+python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py reveal \
+  --manifest .blind-staging/sealed/<pair_id>.json \
+  --winner B \
+  --gap "Contraste del botón principal y espaciado entre tarjetas"
+
+# 3. Guardia antirregresión (ronda 2+ si gana el referente): ronda N vs mejor acumulado
+python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py stage \
+  --bar out/best-so-far.png \
+  --candidate out/round-2.png \
+  --mode regression \
+  --round 2 \
+  --out-dir .blind-staging \
   --label pricing-hero
 
-# 2. Tras el veredicto binario (A o B) del crítico independiente, revelar el ganador
-python3 skills/gauntlet-loop/scripts/blind_pair.py reveal \
-  --manifest .blind-staging/sealed/<pair_id>.json \
-  --winner B
-
-# 3. Limpiar archivos temporales al terminar
-python3 skills/gauntlet-loop/scripts/blind_pair.py clean \
+# 4. Generar informe HTML lado a lado (solo pares revelados; oculta pendientes)
+python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py report \
   --out-dir .blind-staging
+
+# 5. Limpiar archivos temporales (usa --keep-report para conservar report.html)
+python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py clean \
+  --out-dir .blind-staging \
+  --keep-report
 ```
 
 ## Pruebas automatizadas
@@ -104,4 +131,4 @@ Distribuido bajo licencia [Creative Commons Attribution 4.0 International (CC BY
 
 - **Técnica original:** [Matt Shumer](https://github.com/mshumer) — Gauntlet Loop / [`Claude-of-Duty`](https://github.com/mshumer/Claude-of-Duty).
 - **Empaquetado original:** Jay E en [RoboNuggets](https://robonuggets.com) — [`robonuggets/gauntlet-loop`](https://github.com/robonuggets/gauntlet-loop).
-- **Cambios en esta edición:** adaptación nativa a Google Antigravity (`invoke_subagent`, `run_workflow`, `/goal`), script `scripts/blind_pair.py` para pruebas ciegas reales, verificación previa del referente, tope de 5 rondas por defecto con detección de estancamiento, puerta final de integración, documentación bilingüe, pruebas automatizadas e instalador multiplataforma `install.sh`.
+- **Cambios en esta edición:** adaptación nativa a Google Antigravity (`invoke_subagent`, `run_workflow`, `/goal`), modos desde cero y pulido sobre MVP con reglas de marca, arnés de evidencia previo, disciplina de modelos para el crítico, `scripts/blind_pair.py` con soporte simple/multivista, guardia antirregresión ciega (`--mode regression`) e informe HTML post-revelado (`report`), tope de 5 rondas con detección de estancamiento y entrega humana, puerta final de integración, documentación bilingüe, pruebas automatizadas e instalador multiplataforma `install.sh`.

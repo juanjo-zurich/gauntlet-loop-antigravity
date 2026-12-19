@@ -2,7 +2,7 @@
 
 🇬🇧 **English** | [🇪🇸 Leer en Español](README.es.md)
 
-A reformed, Antigravity-native edition of the **Gauntlet Loop** skill. It turns any goal into a short, paste-ready prompt that anchors quality to a real fetchable bar, runs Builder and fresh-context Harsh Critic subagents, enforces **truly blind A/B comparisons** via a zero-dependency staging script, caps rounds automatically, and closes with a full integration gate.
+A reformed, Antigravity-native edition of the **Gauntlet Loop** skill. It turns any goal into a short, paste-ready prompt that anchors quality to a real fetchable bar, builds an evidence harness before Round 1, coordinates Builder and fresh-context Harsh Critic subagents, enforces **truly blind single- or multi-view A/B comparisons**, guards against silent regressions, caps rounds with clean human hand-off, and closes with a full integration gate plus a self-contained HTML report.
 
 > **Credits:** The Gauntlet Loop technique is by [Matt Shumer](https://github.com/mshumer) ([Claude of Duty](https://github.com/mshumer/Claude-of-Duty)). The original Claude Code skill packaging is by Jay E at [RoboNuggets](https://robonuggets.com) ([`robonuggets/gauntlet-loop`](https://github.com/robonuggets/gauntlet-loop)). Licensed under **CC BY 4.0**.
 
@@ -11,10 +11,13 @@ A reformed, Antigravity-native edition of the **Gauntlet Loop** skill. It turns 
 | Feature | Upstream (`robonuggets/gauntlet-loop`) | Antigravity Edition (this repo) |
 |---|---|---|
 | Orchestration | Claude Code `/loop` + `ultracode` | Native `invoke_subagent` / `run_workflow` (pairs smoothly with `/goal`) |
-| Blind A/B judging | Prompt instruction only | [`scripts/blind_pair.py`](skills/gauntlet-loop/scripts/blind_pair.py) copies raw bytes into neutral `option_A` / `option_B` paths with a sealed manifest |
-| Reference bar check | Assumed obtainable | Mandatory **pre-flight fetch**; stops if blocked by login/anti-bot/network |
-| Loop safety | No round cap by default | Default **5-round cap per piece** + **stall detection** (2 identical gaps in a row) |
-| Integration quality | Piece-by-piece only | Mandatory **final integration gate** (types, tests, build, a11y, full visual check) |
+| Build modes | Greenfield only | **Greenfield** and **MVP Polish / Overdrive (v1 → v2)** with non-negotiable brand/brief rules |
+| Reference bar & harness | Assumed obtainable | Mandatory **pre-flight fetch** + **evidence harness first** for reproducible captures/benchmarks |
+| Blind A/B judging | Prompt instruction only | [`scripts/blind_pair.py`](skills/gauntlet-loop/scripts/blind_pair.py) copies raw bytes into neutral single-file or multi-view `option_A` / `option_B` bundles with a sealed manifest |
+| Regression protection | None | **Blind Regression Guard** (`--mode regression`) compares `Candidate(N)` vs `Best_So_Far` when the bar wins Round 2+ |
+| Critic discipline | Unspecified model tier | Lighter models (`flash`) allowed for capture helpers only; **Critic stays at least as capable as Builder** |
+| Loop safety & hand-off | No round cap by default | Default **5-round cap per piece**, **stall detection** (2 identical gaps in a row), and best-so-far human hand-off |
+| Visual review & quality | Piece-by-piece only | **Final integration gate** + post-reveal HTML side-by-side **`report`** (strictly hides unrevealed pairs) |
 | Packaging & setup | Manual folder copy | Cross-platform idempotent [`install.sh`](install.sh) (macOS Bash 3.2+ & Linux) |
 
 ## Installation
@@ -59,36 +62,60 @@ cd gauntlet-loop-antigravity
 In any Antigravity chat:
 
 ```text
-/gauntlet-loop redesign the pricing page for my SaaS; max 4 rounds per piece
+/gauntlet-loop polish src/pages/Pricing.tsx preserving brand palette and copy; max 4 rounds per piece
 ```
 
-1. The agent offers **2–3 concrete, fetchable candidate bars** and waits for your choice.
+1. The agent identifies Greenfield vs MVP Polish mode, offers **2–3 concrete, fetchable candidate bars**, and waits for your choice.
 2. You pick one (e.g., `"B"`).
-3. It returns a single compact prompt (120–190 words) ready for a fresh session — or run it in place by saying `"run it here"`.
+3. It returns a single compact prompt (140–210 words) pointing to the installed `blind_pair.py` path — or run it in place by saying `"run it here"`.
 4. For long unattended loops in a fresh session, combine the generated prompt with `/goal`.
 
-More filled examples live in [`skills/gauntlet-loop/references/examples.md`](skills/gauntlet-loop/references/examples.md).
+Four filled examples (including MVP Polish v1 → v2) live in [`skills/gauntlet-loop/references/examples.md`](skills/gauntlet-loop/references/examples.md).
 
 ## `blind_pair.py` CLI
 
-Zero-dependency Python 3.9+ utility that strips original filenames, timestamps, and metadata before the critic inspects either artifact:
+Zero-dependency Python 3.9+ utility that strips original filenames, timestamps, and metadata before the critic inspects either artifact, records revealed verdicts, and builds a self-contained side-by-side HTML report:
 
 ```bash
-# 1. Stage neutral option_A and option_B files (stdout never leaks roles)
-python3 skills/gauntlet-loop/scripts/blind_pair.py stage \
+# 1a. Stage a single artifact pair (stdout never leaks roles or mode)
+python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py stage \
   --bar ref/stripe-pricing.png \
   --candidate out/our-pricing.png \
   --out-dir .blind-staging \
+  --label pricing-hero \
+  --round 1
+
+# 1b. Stage a multi-view bundle (repeat --bar and --candidate in matching order)
+python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py stage \
+  --bar ref/desktop.png --bar ref/mobile.png \
+  --candidate out/desktop.png --candidate out/mobile.png \
+  --out-dir .blind-staging \
+  --label pricing-hero \
+  --round 1
+
+# 2. After the fresh critic picks A or B, reveal and persist the gap
+python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py reveal \
+  --manifest .blind-staging/sealed/<pair_id>.json \
+  --winner B \
+  --gap "Primary CTA contrast and card padding rhythm"
+
+# 3. Blind regression guard (Round 2+ if the bar wins): compare round N vs best so far
+python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py stage \
+  --bar out/best-so-far.png \
+  --candidate out/round-2.png \
+  --mode regression \
+  --round 2 \
+  --out-dir .blind-staging \
   --label pricing-hero
 
-# 2. After the fresh critic picks A or B, reveal the real winner
-python3 skills/gauntlet-loop/scripts/blind_pair.py reveal \
-  --manifest .blind-staging/sealed/<pair_id>.json \
-  --winner B
-
-# 3. Clean staging artifacts when finished
-python3 skills/gauntlet-loop/scripts/blind_pair.py clean \
+# 4. Generate a post-reveal HTML side-by-side report (hides unrevealed pairs)
+python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py report \
   --out-dir .blind-staging
+
+# 5. Clean staging artifacts (add --keep-report to retain report.html)
+python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py clean \
+  --out-dir .blind-staging \
+  --keep-report
 ```
 
 ## Development & Tests
@@ -104,4 +131,4 @@ Licensed under [Creative Commons Attribution 4.0 International (CC BY 4.0)](LICE
 
 - **Original technique:** [Matt Shumer](https://github.com/mshumer) — Gauntlet Loop / [`Claude-of-Duty`](https://github.com/mshumer/Claude-of-Duty).
 - **Original skill packaging:** Jay E at [RoboNuggets](https://robonuggets.com) — [`robonuggets/gauntlet-loop`](https://github.com/robonuggets/gauntlet-loop).
-- **Modifications in this edition:** Adapted for Google Antigravity (`invoke_subagent`, `run_workflow`, `/goal`), added `scripts/blind_pair.py` for truly blind A/B staging, added mandatory pre-flight bar fetching, default 5-round cap with stall detection, final integration gate, bilingual READMEs, automated tests, and cross-platform `install.sh`.
+- **Modifications in this edition:** Adapted for Google Antigravity (`invoke_subagent`, `run_workflow`, `/goal`), added greenfield vs MVP polish/brief guardrails, evidence harness checks, critic model discipline, `scripts/blind_pair.py` single/multi-view blind staging with blind regression guard (`--mode regression`), post-reveal HTML reporting (`report`), round caps with stall detection and human hand-off, final integration gate, bilingual READMEs, automated tests, and cross-platform `install.sh`.
