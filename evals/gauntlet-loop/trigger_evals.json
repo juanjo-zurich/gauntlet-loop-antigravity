@@ -1,0 +1,60 @@
+{
+  "skill": "gauntlet-loop",
+  "version": "2.1.0",
+  "cases": [
+    {
+      "id": "pos-slash-en",
+      "prompt": "/gauntlet-loop redesign the onboarding flow for my SaaS; max 4 rounds per piece",
+      "should_trigger": true,
+      "reason": "Explicit slash command trigger with concrete goal and round cap."
+    },
+    {
+      "id": "pos-phrase-en",
+      "prompt": "Make a gauntlet prompt to polish our CLI log formatter until it beats pino-pretty.",
+      "should_trigger": true,
+      "reason": "Explicit phrase trigger with named fetchable bar."
+    },
+    {
+      "id": "pos-gauntlet-this",
+      "prompt": "Gauntlet this landing page against Linear's live pricing page.",
+      "should_trigger": true,
+      "reason": "Direct 'gauntlet this' trigger with named visual bar."
+    },
+    {
+      "id": "pos-loop-until",
+      "prompt": "Loop until it beats Stripe's docs navigation clarity and Lighthouse score.",
+      "should_trigger": true,
+      "reason": "Explicit 'loop until it beats X' trigger."
+    },
+    {
+      "id": "pos-es-bucle",
+      "prompt": "Crea un bucle gauntlet para pulir nuestra página de precios manteniendo la marca actual.",
+      "should_trigger": true,
+      "reason": "Spanish trigger ('bucle gauntlet') for MVP polish mode."
+    },
+    {
+      "id": "neg-simple-bugfix",
+      "prompt": "Fix the null pointer exception in src/auth/session.ts line 42.",
+      "should_trigger": false,
+      "reason": "Single surgical bug fix, no iterative blind benchmark loop requested."
+    },
+    {
+      "id": "neg-concept-question",
+      "prompt": "Explain the difference between JWT access tokens and opaque session cookies.",
+      "should_trigger": false,
+      "reason": "Pure conceptual Q&A unrelated to gauntlet loops."
+    },
+    {
+      "id": "neg-git-ops",
+      "prompt": "Create a git tag v1.2.0 and push it to origin.",
+      "should_trigger": false,
+      "reason": "Routine git operation."
+    },
+    {
+      "id": "neg-quick-css",
+      "prompt": "Change the primary button background color from blue to emerald green.",
+      "should_trigger": false,
+      "reason": "Trivial one-line styling edit."
+    }
+  ]
+}

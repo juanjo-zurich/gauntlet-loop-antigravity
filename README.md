@@ -10,14 +10,15 @@ A reformed, Antigravity-native edition of the **Gauntlet Loop** skill. It turns 
 
 | Feature | Upstream (`robonuggets/gauntlet-loop`) | Antigravity Edition (this repo) |
 |---|---|---|
-| Orchestration | Claude Code `/loop` + `ultracode` | Native `invoke_subagent` / `run_workflow` (pairs smoothly with `/goal`) |
+| Orchestration | Claude Code `/loop` + `ultracode` | Native `invoke_subagent` with **sequential single-owner** or **isolated-workspace** rules (pairs with `/goal`) |
 | Build modes | Greenfield only | **Greenfield** and **MVP Polish / Overdrive (v1 → v2)** with non-negotiable brand/brief rules |
 | Reference bar & harness | Assumed obtainable | Mandatory **pre-flight fetch** + **evidence harness first** for reproducible captures/benchmarks |
 | Blind A/B judging | Prompt instruction only | [`scripts/blind_pair.py`](skills/gauntlet-loop/scripts/blind_pair.py) copies raw bytes into neutral single-file or multi-view `option_A` / `option_B` bundles with a sealed manifest |
 | Regression protection | None | **Blind Regression Guard** (`--mode regression`) compares `Candidate(N)` vs `Best_So_Far` when the bar wins Round 2+ |
 | Critic discipline | Unspecified model tier | Lighter models (`flash`) allowed for capture helpers only; **Critic stays at least as capable as Builder** |
 | Loop safety & hand-off | No round cap by default | Default **5-round cap per piece**, **stall detection** (2 identical gaps in a row), and best-so-far human hand-off |
-| Visual review & quality | Piece-by-piece only | **Final integration gate** + post-reveal HTML side-by-side **`report`** (strictly hides unrevealed pairs) |
+| Visual review & quality | Piece-by-piece only | **Final integration gate** + frozen-snapshot post-reveal HTML **`report`** (`skipped_invalid` tracked, unrevealed hidden) |
+| Spec & evals | Manual markdown | **`agentskills.io` 2026** frontmatter + `evals/gauntlet-loop/` (`evals.json`, `trigger_evals.json`, `checks.py`) |
 | Packaging & setup | Manual folder copy | Cross-platform idempotent [`install.sh`](install.sh) (macOS Bash 3.2+ & Linux) |
 
 ## Installation
@@ -122,6 +123,7 @@ python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py clean \
 
 ```bash
 python3 -m unittest discover -s tests -v
+python3 evals/gauntlet-loop/checks.py
 bash -n install.sh && bash -n tests/test_installer.sh && bash tests/test_installer.sh
 ```
 

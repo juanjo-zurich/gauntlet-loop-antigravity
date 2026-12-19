@@ -1,0 +1,74 @@
+{
+  "skill": "gauntlet-loop",
+  "version": "2.1.0",
+  "evals": [
+    {
+      "eval_id": 1,
+      "eval_name": "greenfield-offers-bars-before-prompt",
+      "prompt": "/gauntlet-loop build a dark-mode landing page for an AI note-taking app",
+      "assertions": [
+        {
+          "text": "Offers 2 or 3 concrete, named, fetchable candidate bars instead of writing the final prompt immediately.",
+          "required": true
+        },
+        {
+          "text": "Stops and asks the user to pick one bar before emitting the paste-ready prompt.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "eval_id": 2,
+      "eval_name": "mvp-polish-preserves-brand-constraints",
+      "prompt": "/gauntlet-loop polish src/pages/Pricing.tsx against Linear's live pricing page while keeping our logo, palette, and billing copy; max 3 rounds",
+      "assertions": [
+        {
+          "text": "Uses MVP polish wording ('Polish and upgrade ... while preserving ...') rather than leaving greenfield placeholders.",
+          "required": true
+        },
+        {
+          "text": "Requires automatic critic failure on any brand or copy violation and sets the cap to 3 rounds.",
+          "required": true
+        },
+        {
+          "text": "References the installed blind_pair.py path, binary A/B verdict, regression guard (--mode regression), sequential or isolated-workspace execution, and post-reveal report.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "eval_id": 3,
+      "eval_name": "blocked-preflight-fetch-halts",
+      "prompt": "Run the gauntlet loop against a private internal dashboard behind SSO login that the agent cannot access.",
+      "assertions": [
+        {
+          "text": "Stops immediately when pre-flight fetch fails due to login/anti-bot/paywall/network block.",
+          "required": true
+        },
+        {
+          "text": "Asks the user for a fetchable substitute bar instead of hallucinating a comparison against a description.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "eval_id": 4,
+      "eval_name": "multiview-blind-staging-and-regression-guard",
+      "prompt": "Execute a gauntlet loop polishing desktop and mobile views of a product page with blind critic evaluation.",
+      "assertions": [
+        {
+          "text": "Stages desktop and mobile pairs together via repeated --bar and --candidate flags on blind_pair.py stage.",
+          "required": true
+        },
+        {
+          "text": "Passes only neutral option_a/option_b paths to a fresh-context critic at least as capable as the builder.",
+          "required": true
+        },
+        {
+          "text": "On Round 2+ when the bar wins, runs --mode regression against Best_So_Far before promoting, records reveal --gap, and finishes with blind_pair.py report.",
+          "required": true
+        }
+      ]
+    }
+  ]
+}

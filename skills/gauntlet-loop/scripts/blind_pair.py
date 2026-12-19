@@ -202,6 +202,13 @@ def _cmd_stage(args: argparse.Namespace) -> None:
     blind_dir = out_dir / "blind" / pair_id
     sealed_dir = out_dir / "sealed"
     try:
+        # Remove any previous staging dir/symlink for this deterministic pair_id
+        # so re-staging with the same label + seed never leaves stale item_XX files.
+        if blind_dir.exists() or blind_dir.is_symlink():
+            if blind_dir.is_dir() and not blind_dir.is_symlink():
+                shutil.rmtree(blind_dir)
+            else:
+                blind_dir.unlink()
         blind_dir.mkdir(parents=True, exist_ok=True)
         sealed_dir.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -350,6 +357,13 @@ def _slot_sources(entry: SlotEntry) -> list[str]:
     return [entry["source"]]
 
 
+def _slot_blind_paths(entry: SlotEntry) -> list[str]:
+    blind_paths = entry.get("blind_paths")
+    if isinstance(blind_paths, list) and blind_paths:
+        return list(blind_paths)
+    return [entry["blind_path"]]
+
+
 def _manifest_mode(manifest: Manifest) -> ModeKey:
     raw = manifest.get("mode")
     return "regression" if raw == "regression" else "vs-bar"
@@ -412,21 +426,31 @@ def _cmd_reveal(args: argparse.Namespace) -> None:
     )
 
 
-def _is_valid_reveal(reveal: Any) -> bool:
+def _is_valid_reveal(manifest: Manifest) -> bool:
+    reveal = manifest.get("reveal")
     if not isinstance(reveal, dict):
         return False
-    return (
-        reveal.get("winner_slot") in _VALID_SLOTS
-        and reveal.get("winner_role") in _VALID_ROLES
-        and isinstance(reveal.get("candidate_won"), bool)
-        and isinstance(reveal.get("revealed_at"), str)
-    )
+    winner_slot = reveal.get("winner_slot")
+    winner_role = reveal.get("winner_role")
+    candidate_won = reveal.get("candidate_won")
+    revealed_at = reveal.get("revealed_at")
+    if winner_slot not in _VALID_SLOTS or winner_role not in _VALID_ROLES:
+        return False
+    if not isinstance(candidate_won, bool) or not isinstance(revealed_at, str):
+        return False
+    expected_role = manifest["slots"][winner_slot]["role"]
+    if winner_role != expected_role:
+        return False
+    if candidate_won != (winner_role == "candidate"):
+        return False
+    return True
 
 
-def _render_artifact_html(path_str: str, label: str) -> str:
+def _render_artifact_html(path_str: str, label: str, display_name: str | None = None) -> str:
     path = Path(path_str)
     safe_label = html.escape(label, quote=True)
-    safe_name = html.escape(path.name or path_str, quote=True)
+    shown_name = display_name if display_name else (path.name or path_str)
+    safe_name = html.escape(shown_name, quote=True)
 
     if not path.exists() or not path.is_file():
         return (
@@ -571,16 +595,34 @@ def _build_report_html(
         cand_won = reveal["winner_slot"] == cand_slot
 
         bar_sources = _slot_sources(bar_entry)
+        bar_blind_paths = _slot_blind_paths(bar_entry)
         cand_sources = _slot_sources(cand_entry)
+        cand_blind_paths = _slot_blind_paths(cand_entry)
 
-        bar_items_html = "\n".join(
-            _render_artifact_html(src, f"{piece_raw} {bar_title} item {idx}")
-            for idx, src in enumerate(bar_sources, start=1)
-        )
-        cand_items_html = "\n".join(
-            _render_artifact_html(src, f"{piece_raw} {cand_title} item {idx}")
-            for idx, src in enumerate(cand_sources, start=1)
-        )
+        def _render_side(sources: list[str], blind_paths: list[str], side_title: str) -> str:
+            total = max(len(sources), len(blind_paths))
+            parts: list[str] = []
+            for idx in range(total):
+                src = sources[idx] if idx < len(sources) else ""
+                blind_p = blind_paths[idx] if idx < len(blind_paths) else ""
+                if blind_p and Path(blind_p).is_file():
+                    render_path = blind_p
+                    display_name = Path(src).name if src else (Path(render_path).name or render_path)
+                else:
+                    render_path = src or blind_p
+                    base_name = Path(src).name if src else (Path(render_path).name or render_path)
+                    display_name = f"{base_name} (live fallback — snapshot missing)" if src and blind_p else base_name
+                parts.append(
+                    _render_artifact_html(
+                        render_path,
+                        f"{piece_raw} {side_title} item {idx + 1}",
+                        display_name=display_name,
+                    )
+                )
+            return "\n".join(parts)
+
+        bar_items_html = _render_side(bar_sources, bar_blind_paths, bar_title)
+        cand_items_html = _render_side(cand_sources, cand_blind_paths, cand_title)
 
         gap_text = reveal.get("gap", "") if isinstance(reveal.get("gap"), str) else ""
         notes_text = reveal.get("notes", "") if isinstance(reveal.get("notes"), str) else ""
@@ -1066,7 +1108,7 @@ def _build_report_html(
     <section class="controls" aria-label="Report filters">
       <div class="filter-group" role="group" aria-label="Filter by outcome">
         <button type="button" class="filter-btn" data-filter="all" aria-pressed="true">All</button>
-        <button type="button" class="filter-btn" data-filter="candidate-won" aria-pressed="false">Candidate Won</button>
+        <button type="button" class="filter-btn" data-filter="passed-vs-bar" aria-pressed="false">Passed vs Bar</button>
         <button type="button" class="filter-btn" data-filter="bar-won" aria-pressed="false">Bar Won</button>
         <button type="button" class="filter-btn" data-filter="regression" aria-pressed="false">Regression Check</button>
       </div>
@@ -1120,8 +1162,9 @@ def _build_report_html(
           var piece = card.getAttribute("data-piece") || "";
           var matchFilter =
             activeFilter === "all" ||
-            (activeFilter === "regression" && mode === "regression") ||
-            (activeFilter === outcome);
+            (activeFilter === "passed-vs-bar" && mode === "vs-bar" && outcome === "candidate-won") ||
+            (activeFilter === "bar-won" && mode === "vs-bar" && outcome === "bar-won") ||
+            (activeFilter === "regression" && mode === "regression");
           var matchQuery = !query || piece.indexOf(query) !== -1;
           var visible = matchFilter && matchQuery;
           card.hidden = !visible;
@@ -1162,6 +1205,7 @@ def _cmd_report(args: argparse.Namespace) -> None:
 
     revealed_manifests: list[Manifest] = []
     pending_unrevealed = 0
+    skipped_invalid = 0
 
     if sealed_dir.exists() and sealed_dir.is_dir():
         for manifest_file in sorted(sealed_dir.glob("*.json")):
@@ -1170,13 +1214,17 @@ def _cmd_report(args: argparse.Namespace) -> None:
             try:
                 raw = json.loads(manifest_file.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
+                skipped_invalid += 1
                 continue
             if _check_manifest_structure(raw) is not None:
+                skipped_invalid += 1
                 continue
-            if _is_valid_reveal(raw.get("reveal")):
+            if _is_valid_reveal(raw):  # type: ignore[arg-type]
                 revealed_manifests.append(raw)  # type: ignore[arg-type]
-            else:
+            elif raw.get("reveal") is None:
                 pending_unrevealed += 1
+            else:
+                skipped_invalid += 1
 
     revealed_manifests.sort(key=lambda m: (str(m.get("created_at", "")), str(m.get("pair_id", ""))))
     pieces = sorted({str(m["piece"]) for m in revealed_manifests})
@@ -1189,6 +1237,7 @@ def _cmd_report(args: argparse.Namespace) -> None:
             "report_path": str(output_path),
             "revealed_count": len(revealed_manifests),
             "pending_unrevealed": pending_unrevealed,
+            "skipped_invalid": skipped_invalid,
             "pieces": pieces,
         }
     )
@@ -1199,7 +1248,7 @@ def _cmd_clean(args: argparse.Namespace) -> None:
     cleaned: list[str] = []
     for subdir_name in ("blind", "sealed"):
         target = out_dir / subdir_name
-        if target.exists():
+        if target.exists() or target.is_symlink():
             try:
                 if target.is_dir() and not target.is_symlink():
                     shutil.rmtree(target)
@@ -1211,7 +1260,7 @@ def _cmd_clean(args: argparse.Namespace) -> None:
 
     if not args.keep_report:
         report_file = out_dir / "report.html"
-        if report_file.exists():
+        if report_file.exists() or report_file.is_symlink():
             try:
                 report_file.unlink()
             except OSError as exc:

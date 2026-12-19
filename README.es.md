@@ -10,14 +10,15 @@ Edición adaptada y endurecida de la skill **Gauntlet Loop** para Google Antigra
 
 | Aspecto | Original (`robonuggets/gauntlet-loop`) | Edición Antigravity (este repo) |
 |---|---|---|
-| Orquestación | `/loop` y `ultracode` de Claude Code | `invoke_subagent` / `run_workflow` nativos (combinable con `/goal`) |
+| Orquestación | `/loop` y `ultracode` de Claude Code | `invoke_subagent` nativo con ejecución **secuencial de propietario único** o **workspaces aislados** (combinable con `/goal`) |
 | Modos de trabajo | Solo desde cero | **Desde cero** y **pulido sobre MVP (v1 → v2)** con reglas innegociables de marca y brief |
 | Referente y evidencia | Se da por accesible | **Pre-flight fetch obligatorio** + **arnés de evidencia previo** para capturas o benchmarks idénticos |
 | Comparación a ciegas | Solo instrucción en el prompt | [`scripts/blind_pair.py`](skills/gauntlet-loop/scripts/blind_pair.py) copia los bytes a `option_A` / `option_B` neutros (uno o varios archivos) con manifiesto sellado |
 | Protección antirregresión | Ninguna | **Guardia antirregresión ciega** (`--mode regression`) que compara `Ronda N` frente al mejor candidato acumulado |
 | Disciplina de modelos | Sin especificar | Modelos ligeros (`flash`) solo para captura o apoyo; **el crítico nunca por debajo del constructor** |
 | Freno de coste y cierre | Sin límite por defecto | **Tope de 5 rondas por pieza**, **detección de estancamiento** (2 fallos iguales seguidos) y entrega del mejor candidato para validación humana |
-| Revisión visual y conjunto | Solo pieza a pieza | **Puerta final de integración** + informe HTML **`report`** solo con pares ya revelados (oculta estrictamente los pendientes) |
+| Revisión visual y conjunto | Solo pieza a pieza | **Puerta final de integración** + informe HTML **`report`** sobre instantáneas congeladas (`skipped_invalid` visible, pendientes ocultos) |
+| Estándar y evals | Markdown manual | Frontmatter **`agentskills.io` 2026** + `evals/gauntlet-loop/` (`evals.json`, `trigger_evals.json`, `checks.py`) |
 | Instalación | Copia manual de carpetas | Instalador [`install.sh`](install.sh) idempotente y sin dependencias (macOS Bash 3.2+ y Linux) |
 
 ## Instalación
@@ -122,6 +123,7 @@ python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py clean \
 
 ```bash
 python3 -m unittest discover -s tests -v
+python3 evals/gauntlet-loop/checks.py
 bash -n install.sh && bash -n tests/test_installer.sh && bash tests/test_installer.sh
 ```
 

@@ -4,11 +4,18 @@ description: >-
   Turns any goal into a short, paste-ready Antigravity "gauntlet loop" prompt
   supporting both greenfield builds and MVP/v1 polish with non-negotiable brief
   constraints, a real fetchable bar, an evidence harness, fresh-context harsh
-  critic subagents, truly blind single- or multi-view A/B staging, a blind
-  regression guard, configurable round caps, human hand-off, an integration
-  gate, and a post-reveal HTML report. Triggers on "/gauntlet-loop", "gauntlet
-  loop", "gauntlet this", "make a gauntlet prompt", "loop until it beats X", or
+  critic subagents, sequential single-owner or isolated-workspace execution,
+  truly blind single- or multi-view A/B staging, a blind regression guard,
+  configurable round caps, human hand-off, an integration gate, and a
+  post-reveal HTML report. Triggers on "/gauntlet-loop", "gauntlet loop",
+  "gauntlet this", "make a gauntlet prompt", "loop until it beats X", or
   "bucle gauntlet".
+license: CC-BY-4.0
+compatibility: Requires Python 3.9+ (stdlib only) for blind_pair.py; designed for Google Antigravity and compatible Agent Skills clients.
+metadata:
+  author: juanjo-zurich
+  version: "2.1.0"
+  upstream: robonuggets/gauntlet-loop
 ---
 
 # Gauntlet Loop (Antigravity Edition)
@@ -48,18 +55,20 @@ A gauntlet loop only beats mediocre defaults when the reference is undeniably re
 
 **MVP / brand brief guardrail:** pass non-negotiable brand, design-system, and brief constraints to both Builder and Critic. Visually flashy outputs that drift off-brief fail automatically.
 
+**Sequential single-owner vs isolated workspace:** run pieces **sequentially** with a single owner whenever they touch shared files, styles, or state — chaotic parallel fan-out introduces silent conflicts and regressions. Fan out in parallel only for genuinely independent pieces, giving each Builder its own working copy (`Workspace: "share"` for shared repo storage, or `"branch"` for a full isolated clone in `invoke_subagent`).
+
 ## Antigravity Prompt Template
 
 Adapt the wording to the user's mode (pick greenfield *or* MVP polish) while preserving every guardrail:
 
 ```
-Build [GOAL] (or: Polish and upgrade [EXISTING MVP] while preserving [NON-NEGOTIABLE CONSTRAINTS]).
+Build [GOAL] (or: Polish [EXISTING MVP] preserving [NON-NEGOTIABLE CONSTRAINTS]).
 
-The bar is [BAR]. Pre-flight fetch and capture the real reference first before writing code or content; if blocked, stop and ask for another fetchable bar. Before Round 1, create a small reproducible capture or benchmark harness so every round produces identical, comparable evidence.
+The bar is [BAR]. Pre-flight fetch the real reference before writing code or content; if blocked, stop and ask for another bar. Before Round 1, build a small reproducible capture or benchmark harness for comparable evidence every round.
 
-Split the work into the smallest independently judgeable pieces. For each piece, launch a Builder and a separate fresh-context Harsh Critic via invoke_subagent (or run_workflow for parallel loops); keep the Critic at least as capable as the Builder (use faster models only for helper capture steps). Stage single or multi-view bundles with ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py so the Critic only sees neutral option_A and option_B paths. Require a binary A or B pick (no 1-10 scores), automatic failure on any brief violation, and the single biggest remaining gap, then record reveal with --gap.
+Split into the smallest independently judgeable pieces. Run coupled pieces sequentially with one owner; parallelize only independent pieces in isolated workspaces (share/branch). For each piece, run a Builder and fresh-context Harsh Critic via invoke_subagent; keep the Critic at least as capable as the Builder (faster models for capture helpers only). Stage single or multi-view bundles with ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py so the Critic sees only neutral option_A and option_B paths. Require a binary A/B pick (no scores), automatic fail on brief violations, and the single biggest gap; record reveal with --gap.
 
-On Round 2+, if the bar wins, stage Candidate(N) against Best_So_Far with --mode regression --round N and promote only if it wins blind. Stop each piece on a blind win, after [MAX_ROUNDS: default 5] rounds, or after 2 identical gaps in a row, handing back the best candidate plus remaining gap for human sign-off. Finish with a full integration gate and generate blind_pair.py report.
+On Round 2+, if the bar wins, stage Candidate(N) vs Best_So_Far with --mode regression --round N and promote only on a blind win. Stop on a blind win, after [MAX_ROUNDS: default 5] rounds, or after 2 identical gaps, returning the best candidate plus remaining gap for human sign-off. Finish with an integration gate and blind_pair.py report.
 ```
 
 Rules for filling the template:
@@ -84,7 +93,7 @@ When executing the loop, stage every critic comparison with [scripts/blind_pair.
    `python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py reveal --manifest <manifest> --winner <A|B> --gap "<single biggest gap>"`
 5. **Blind regression guard** (Round 2+, whenever the bar wins): compare the new round against the previous best candidate using `--mode regression` (`--bar` = `best_so_far`, `--candidate` = `round_N`). Promote `round_N` to `best_so_far` **only** if it wins blind:
    `python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py stage --bar <best_so_far> --candidate <round_N> --mode regression --round <n> --out-dir .blind-staging --label <piece>`
-6. **Post-reveal HTML report** (strictly hides unrevealed pairs to keep blind integrity):
+6. **Post-reveal HTML report** (renders frozen staged snapshots while available, strictly hides unrevealed pairs, and reports `skipped_invalid` manifests):
    `python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py report --out-dir .blind-staging`
 7. **Cleanup** (add `--keep-report` to retain `report.html` for human review):
    `python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py clean --out-dir .blind-staging --keep-report`
@@ -96,6 +105,7 @@ If the reference contains recognizable logos or brand names, focus the Critic pr
 - **Vague bar.** The critic imagines a weak baseline and approves round one.
 - **Unfetchable bar.** Skipping pre-flight verification produces hallucinated comparisons.
 - **Off-brief greenfield drift.** Optimizing for visual flare from scratch without brand/MVP constraints produces impressive work that misses the brief.
+- **Parallel shared-state collisions.** Fanning out parallel builders on coupled files causes silent regressions and merge conflicts; use sequential single-owner passes or isolated workspaces.
 - **Self-judging builder.** Always use a separate subagent with fresh context.
 - **Weakened critic model.** Putting the critic on a weaker model tier than the builder lets subtle regressions slip through.
 - **Leaky A/B labels.** Original names, round counts, or `localhost` URLs bias the judge; always use `blind_pair.py`.
@@ -108,4 +118,4 @@ If the reference contains recognizable logos or brand names, focus the Critic pr
 ## References & Attribution
 
 - See [references/examples.md](./references/examples.md) for four filled Antigravity examples (greenfield visual UI, technical writing, code + benchmark, and MVP polish / v1 → v2 with brand constraints).
-- Licensed under **CC BY 4.0**. Original Gauntlet Loop technique by [Matt Shumer](https://github.com/mshumer) ([Claude of Duty](https://github.com/mshumer/Claude-of-Duty)). Original Claude Code skill packaging by Jay E at [RoboNuggets](https://robonuggets.com) (`robonuggets/gauntlet-loop`). Reformed for Google Antigravity with true blind single/multi-view A/B staging and post-reveal HTML reporting (`blind_pair.py`), MVP/brief guardrails, evidence harness checks, blind regression guards, critic model discipline, round caps, stall detection, human hand-off, and a final integration gate.
+- Licensed under **CC BY 4.0**. Original Gauntlet Loop technique by [Matt Shumer](https://github.com/mshumer) ([Claude of Duty](https://github.com/mshumer/Claude-of-Duty)). Original Claude Code skill packaging by Jay E at [RoboNuggets](https://robonuggets.com) (`robonuggets/gauntlet-loop`). Reformed for Google Antigravity with true blind single/multi-view A/B staging and frozen-snapshot HTML reporting (`blind_pair.py`), `agentskills.io` frontmatter compliance, sequential/isolated-workspace concurrency rules, MVP/brief guardrails, evidence harness checks, blind regression guards, critic model discipline, round caps, stall detection, human hand-off, and a final integration gate.

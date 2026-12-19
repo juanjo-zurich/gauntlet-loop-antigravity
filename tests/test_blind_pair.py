@@ -541,6 +541,167 @@ class BlindPairCliTest(unittest.TestCase):
             self.assertEqual(full_clean_res.returncode, 0, msg=full_clean_res.stderr)
             self.assertFalse(report_path.exists())
 
+    def test_report_uses_frozen_blind_snapshot_after_source_overwritten(self) -> None:
+        seed = _find_seed_for_candidate_slot("A")
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            out_dir = base / "staging"
+            bar = base / "ref_copy.md"
+            cand = base / "our_copy.md"
+            bar.write_text("REFERENCE_V1", encoding="utf-8")
+            cand.write_text("CANDIDATE_ROUND_1_SNAPSHOT", encoding="utf-8")
+
+            stage = json.loads(
+                _run_cli(
+                    "stage",
+                    "--bar",
+                    str(bar),
+                    "--candidate",
+                    str(cand),
+                    "--label",
+                    "hero-copy",
+                    "--round",
+                    "1",
+                    "--out-dir",
+                    str(out_dir),
+                    "--seed",
+                    str(seed),
+                ).stdout
+            )
+            _run_cli("reveal", "--manifest", stage["manifest"], "--winner", "B", "--gap", "Tighten headline")
+
+            # Overwrite candidate source with Round 2 text before building report.
+            cand.write_text("CANDIDATE_ROUND_2_OVERWRITTEN", encoding="utf-8")
+
+            report_res = _run_cli("report", "--out-dir", str(out_dir))
+            self.assertEqual(report_res.returncode, 0, msg=report_res.stderr)
+            info = json.loads(report_res.stdout)
+            html_text = Path(info["report_path"]).read_text(encoding="utf-8")
+            self.assertIn("CANDIDATE_ROUND_1_SNAPSHOT", html_text)
+            self.assertNotIn("CANDIDATE_ROUND_2_OVERWRITTEN", html_text)
+            self.assertIn("our_copy.md", html_text)
+            self.assertIn('data-filter="passed-vs-bar"', html_text)
+            self.assertIn('data-filter="bar-won"', html_text)
+            self.assertIn('data-filter="regression"', html_text)
+
+    def test_restage_same_seed_cleans_stale_items(self) -> None:
+        seed = _find_seed_for_candidate_slot("A")
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            out_dir = base / "staging"
+            f1 = base / "a.png"
+            f2 = base / "b.png"
+            f3 = base / "c.png"
+            f4 = base / "d.png"
+            for f in (f1, f2, f3, f4):
+                f.write_bytes(b"img")
+
+            first = json.loads(
+                _run_cli(
+                    "stage",
+                    "--bar",
+                    str(f1),
+                    "--bar",
+                    str(f2),
+                    "--candidate",
+                    str(f3),
+                    "--candidate",
+                    str(f4),
+                    "--label",
+                    "same-seed",
+                    "--seed",
+                    str(seed),
+                    "--out-dir",
+                    str(out_dir),
+                ).stdout
+            )
+            self.assertTrue(Path(first["option_a"]).is_dir())
+
+            second_res = _run_cli(
+                "stage",
+                "--bar",
+                str(f1),
+                "--candidate",
+                str(f3),
+                "--label",
+                "same-seed",
+                "--seed",
+                str(seed),
+                "--out-dir",
+                str(out_dir),
+            )
+            self.assertEqual(second_res.returncode, 0, msg=second_res.stderr)
+            second = json.loads(second_res.stdout)
+            opt_a_file = Path(second["option_a"])
+            self.assertTrue(opt_a_file.is_file())
+            self.assertFalse((opt_a_file.parent / "option_A").exists())
+            self.assertFalse((opt_a_file.parent / "option_B").exists())
+
+    def test_clean_removes_broken_symlinks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            out_dir = base / "staging"
+            out_dir.mkdir()
+            broken_blind = out_dir / "blind"
+            broken_report = out_dir / "report.html"
+            broken_blind.symlink_to(base / "does-not-exist-dir")
+            broken_report.symlink_to(base / "does-not-exist.html")
+
+            res = _run_cli("clean", "--out-dir", str(out_dir))
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+            self.assertFalse(broken_blind.is_symlink())
+            self.assertFalse(broken_report.is_symlink())
+            cleaned = json.loads(res.stdout)["cleaned"]
+            self.assertEqual(len(cleaned), 2)
+
+    def test_report_skips_invalid_manifest_and_counts_it(self) -> None:
+        seed = _find_seed_for_candidate_slot("A")
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            out_dir = base / "staging"
+            sealed_dir = out_dir / "sealed"
+            sealed_dir.mkdir(parents=True)
+            (sealed_dir / "corrupt.json").write_text("{not-valid-json", encoding="utf-8")
+
+            # Also add a valid manifest with a tampered inconsistent reveal record.
+            bar = base / "b.txt"
+            cand = base / "c.txt"
+            bar.write_text("b", encoding="utf-8")
+            cand.write_text("c", encoding="utf-8")
+            stage = json.loads(
+                _run_cli(
+                    "stage",
+                    "--bar",
+                    str(bar),
+                    "--candidate",
+                    str(cand),
+                    "--label",
+                    "tampered",
+                    "--seed",
+                    str(seed),
+                    "--out-dir",
+                    str(out_dir),
+                ).stdout
+            )
+            tampered_path = Path(stage["manifest"])
+            tampered = json.loads(tampered_path.read_text(encoding="utf-8"))
+            tampered["reveal"] = {
+                "winner_slot": "A",
+                "winner_role": "bar",  # contradicts slot A role == candidate
+                "candidate_won": False,
+                "gap": "",
+                "notes": "",
+                "revealed_at": "2026-12-19T00:00:00+00:00",
+            }
+            tampered_path.write_text(json.dumps(tampered), encoding="utf-8")
+
+            report_res = _run_cli("report", "--out-dir", str(out_dir))
+            self.assertEqual(report_res.returncode, 0, msg=report_res.stderr)
+            info = json.loads(report_res.stdout)
+            self.assertEqual(info["skipped_invalid"], 2)
+            self.assertEqual(info["revealed_count"], 0)
+            self.assertEqual(info["pending_unrevealed"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

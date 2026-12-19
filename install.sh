@@ -122,9 +122,12 @@ fi
 TARGET_DIR="${TARGET_BASE}/${SKILL_NAME}"
 
 if [ "${UNINSTALL}" -eq 1 ]; then
-  if [ ! -e "${TARGET_DIR}" ]; then
+  if [ ! -e "${TARGET_DIR}" ] && [ ! -L "${TARGET_DIR}" ]; then
     printf 'Nothing to uninstall: %s does not exist.\n' "${TARGET_DIR}"
     exit 0
+  fi
+  if [ -L "${TARGET_DIR}" ]; then
+    die "Refusing to delete symlink path: ${TARGET_DIR}"
   fi
   if [ ! -d "${TARGET_DIR}" ]; then
     die "Refusing to delete non-directory path: ${TARGET_DIR}"
@@ -202,8 +205,13 @@ if [ -f "${TMP_STAGE_DIR}/scripts/blind_pair.py" ]; then
   chmod +x "${TMP_STAGE_DIR}/scripts/blind_pair.py"
 fi
 
-# Clean replace so stale files from previous installs do not linger.
-if [ -e "${TARGET_DIR}" ]; then
+# Pre-swap verification so a broken bundle never replaces a working install.
+[ -f "${TMP_STAGE_DIR}/SKILL.md" ] || die "Verification failed: missing SKILL.md in staged bundle"
+[ -f "${TMP_STAGE_DIR}/references/examples.md" ] || die "Verification failed: missing references/examples.md in staged bundle"
+[ -x "${TMP_STAGE_DIR}/scripts/blind_pair.py" ] || die "Verification failed: scripts/blind_pair.py is not executable in staged bundle"
+
+# Clean replace so stale files or broken symlinks from previous installs do not linger.
+if [ -e "${TARGET_DIR}" ] || [ -L "${TARGET_DIR}" ]; then
   BACKUP_DIR="${TARGET_BASE}/.${SKILL_NAME}.bak.$$"
   rm -rf "${BACKUP_DIR}"
   mv "${TARGET_DIR}" "${BACKUP_DIR}"
@@ -216,11 +224,6 @@ else
   mv "${TMP_STAGE_DIR}" "${TARGET_DIR}"
 fi
 TMP_STAGE_DIR=""
-
-# Post-install verification.
-[ -f "${TARGET_DIR}/SKILL.md" ] || die "Verification failed: missing ${TARGET_DIR}/SKILL.md"
-[ -f "${TARGET_DIR}/references/examples.md" ] || die "Verification failed: missing ${TARGET_DIR}/references/examples.md"
-[ -x "${TARGET_DIR}/scripts/blind_pair.py" ] || die "Verification failed: ${TARGET_DIR}/scripts/blind_pair.py is not executable"
 
 printf 'Installed %s from %s\n' "${SKILL_NAME}" "${SOURCE_LABEL}"
 printf 'Location: %s\n' "${TARGET_DIR}"

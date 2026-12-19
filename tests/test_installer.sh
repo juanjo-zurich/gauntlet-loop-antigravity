@@ -100,4 +100,36 @@ if [ "${BAD_RC}" -eq 0 ]; then
   exit 1
 fi
 
+echo "8. Test broken symlink at target is cleanly replaced on install"
+SYMLINK_BASE="${TMP_ROOT}/symlink-install"
+mkdir -p "${SYMLINK_BASE}"
+ln -s "${TMP_ROOT}/does-not-exist" "${SYMLINK_BASE}/gauntlet-loop"
+bash "${INSTALLER}" --dest "${SYMLINK_BASE}" >/dev/null
+if [ -L "${SYMLINK_BASE}/gauntlet-loop" ]; then
+  printf 'FAIL: target should be a real directory, not a symlink after install\n' >&2
+  exit 1
+fi
+assert_file "${SYMLINK_BASE}/gauntlet-loop/SKILL.md" "SKILL.md installed over broken symlink"
+
+echo "9. Test --uninstall refuses to delete symlink path"
+SYMLINK_UNINSTALL_BASE="${TMP_ROOT}/symlink-uninstall"
+REAL_DIR="${TMP_ROOT}/real-target-dir"
+mkdir -p "${SYMLINK_UNINSTALL_BASE}" "${REAL_DIR}"
+touch "${REAL_DIR}/SKILL.md"
+touch "${REAL_DIR}/keep-safe.txt"
+ln -s "${REAL_DIR}" "${SYMLINK_UNINSTALL_BASE}/gauntlet-loop"
+set +e
+bash "${INSTALLER}" --dest "${SYMLINK_UNINSTALL_BASE}" --uninstall >/dev/null 2>&1
+SYM_RC=$?
+set -e
+if [ "${SYM_RC}" -eq 0 ]; then
+  printf 'FAIL: uninstall should refuse deleting symlink path\n' >&2
+  exit 1
+fi
+if [ ! -L "${SYMLINK_UNINSTALL_BASE}/gauntlet-loop" ]; then
+  printf 'FAIL: symlink should remain untouched when uninstall refuses\n' >&2
+  exit 1
+fi
+assert_file "${REAL_DIR}/keep-safe.txt" "symlink target contents preserved"
+
 echo "PASS: all installer tests passed"
