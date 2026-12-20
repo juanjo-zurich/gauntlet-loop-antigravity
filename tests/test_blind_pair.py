@@ -702,6 +702,515 @@ class BlindPairCliTest(unittest.TestCase):
             self.assertEqual(info["revealed_count"], 0)
             self.assertEqual(info["pending_unrevealed"], 0)
 
+    def test_reveal_invalid_utf8_and_corrupt_json_fail_with_json_stderr(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            bad_utf8 = base / "bad_utf8.json"
+            bad_utf8.write_bytes(b"\xff\xfe\x00\x01")
+            res_utf8 = _run_cli("reveal", "--manifest", str(bad_utf8), "--winner", "A")
+            self.assertNotEqual(res_utf8.returncode, 0)
+            self.assertIn("error", json.loads(res_utf8.stderr))
+
+            bad_json = base / "bad_json.json"
+            bad_json.write_text("{broken", encoding="utf-8")
+            res_json = _run_cli("reveal", "--manifest", str(bad_json), "--winner", "A")
+            self.assertNotEqual(res_json.returncode, 0)
+            self.assertIn("error", json.loads(res_json.stderr))
+
+    def test_report_skips_invalid_utf8_and_non_string_manifest_fields(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            out_dir = base / "staging"
+            sealed_dir = out_dir / "sealed"
+            sealed_dir.mkdir(parents=True)
+            (sealed_dir / "non_utf8.json").write_bytes(b"\x80\x81\x82")
+
+            base_manifest: dict[str, Any] = {
+                "pair_id": "p-1",
+                "piece": "hero",
+                "created_at": "2026-12-20T00:00:00+00:00",
+                "mode": "vs-bar",
+                "round": 1,
+                "slots": {
+                    "A": {"role": "bar", "source": "a.txt", "blind_path": "a.txt"},
+                    "B": {"role": "candidate", "source": "b.txt", "blind_path": "b.txt"},
+                },
+                "reveal": None,
+            }
+            null_piece = dict(base_manifest, piece=None)
+            (sealed_dir / "null_piece.json").write_text(json.dumps(null_piece), encoding="utf-8")
+            int_pair_id = dict(base_manifest, pair_id=123)
+            (sealed_dir / "int_pair_id.json").write_text(json.dumps(int_pair_id), encoding="utf-8")
+
+            report_res = _run_cli("report", "--out-dir", str(out_dir))
+            self.assertEqual(report_res.returncode, 0, msg=report_res.stderr)
+            info = json.loads(report_res.stdout)
+            self.assertEqual(info["skipped_invalid"], 3)
+            self.assertEqual(info["revealed_count"], 0)
+            self.assertEqual(info["pending_unrevealed"], 0)
+
+    def test_stage_same_seed_different_round_or_mode_do_not_collide(self) -> None:
+        seed = _find_seed_for_candidate_slot("A")
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            out_dir = base / "staging"
+            bar = base / "bar.txt"
+            cand = base / "cand.txt"
+            bar.write_text("BAR_V1", encoding="utf-8")
+            cand.write_text("CAND_V1", encoding="utf-8")
+
+            r1 = json.loads(
+                _run_cli(
+                    "stage",
+                    "--bar",
+                    str(bar),
+                    "--candidate",
+                    str(cand),
+                    "--label",
+                    "hero",
+                    "--round",
+                    "1",
+                    "--seed",
+                    str(seed),
+                    "--out-dir",
+                    str(out_dir),
+                ).stdout
+            )
+            rev1 = _run_cli("reveal", "--manifest", r1["manifest"], "--winner", "A")
+            self.assertEqual(rev1.returncode, 0, msg=rev1.stderr)
+
+            r2 = json.loads(
+                _run_cli(
+                    "stage",
+                    "--bar",
+                    str(bar),
+                    "--candidate",
+                    str(cand),
+                    "--label",
+                    "hero",
+                    "--round",
+                    "2",
+                    "--seed",
+                    str(seed),
+                    "--out-dir",
+                    str(out_dir),
+                ).stdout
+            )
+            reg = json.loads(
+                _run_cli(
+                    "stage",
+                    "--bar",
+                    str(bar),
+                    "--candidate",
+                    str(cand),
+                    "--label",
+                    "hero",
+                    "--mode",
+                    "regression",
+                    "--round",
+                    "2",
+                    "--seed",
+                    str(seed),
+                    "--out-dir",
+                    str(out_dir),
+                ).stdout
+            )
+
+            self.assertEqual(len({r1["pair_id"], r2["pair_id"], reg["pair_id"]}), 3)
+            r1_manifest = json.loads(Path(r1["manifest"]).read_text(encoding="utf-8"))
+            self.assertIsNotNone(r1_manifest["reveal"])
+            self.assertTrue(Path(r1["option_a"]).is_file())
+            self.assertTrue(Path(r2["option_a"]).is_file())
+            self.assertTrue(Path(reg["option_a"]).is_file())
+
+    def test_reveal_blocks_overwrite_without_force_and_allows_with_force(self) -> None:
+        seed = _find_seed_for_candidate_slot("A")
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            bar = base / "bar.txt"
+            cand = base / "cand.txt"
+            bar.write_text("b", encoding="utf-8")
+            cand.write_text("c", encoding="utf-8")
+            stage = json.loads(
+                _run_cli(
+                    "stage",
+                    "--bar",
+                    str(bar),
+                    "--candidate",
+                    str(cand),
+                    "--out-dir",
+                    str(base / "staging"),
+                    "--seed",
+                    str(seed),
+                ).stdout
+            )
+
+            first = _run_cli("reveal", "--manifest", stage["manifest"], "--winner", "A", "--gap", "first")
+            self.assertEqual(first.returncode, 0, msg=first.stderr)
+
+            blocked = _run_cli("reveal", "--manifest", stage["manifest"], "--winner", "B", "--gap", "second")
+            self.assertNotEqual(blocked.returncode, 0)
+            self.assertIn("already revealed", json.loads(blocked.stderr)["error"])
+
+            after_blocked = json.loads(Path(stage["manifest"]).read_text(encoding="utf-8"))
+            self.assertEqual(after_blocked["reveal"]["winner_slot"], "A")
+            self.assertEqual(after_blocked["reveal"]["gap"], "first")
+
+            forced = _run_cli(
+                "reveal",
+                "--manifest",
+                stage["manifest"],
+                "--winner",
+                "B",
+                "--gap",
+                "second",
+                "--force",
+            )
+            self.assertEqual(forced.returncode, 0, msg=forced.stderr)
+            after_forced = json.loads(Path(stage["manifest"]).read_text(encoding="utf-8"))
+            self.assertEqual(after_forced["reveal"]["winner_slot"], "B")
+            self.assertEqual(after_forced["reveal"]["gap"], "second")
+
+    def test_stage_self_referential_source_inside_blind_dir_survives(self) -> None:
+        seed = _find_seed_for_candidate_slot("A")
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            out_dir = base / "staging"
+            bar = base / "bar.txt"
+            cand = base / "cand.txt"
+            bar.write_text("BAR_KEEP", encoding="utf-8")
+            cand.write_text("CAND_KEEP", encoding="utf-8")
+
+            first = json.loads(
+                _run_cli(
+                    "stage",
+                    "--bar",
+                    str(bar),
+                    "--candidate",
+                    str(cand),
+                    "--label",
+                    "self-ref",
+                    "--seed",
+                    str(seed),
+                    "--out-dir",
+                    str(out_dir),
+                ).stdout
+            )
+            staged_a = Path(first["option_a"])
+            staged_b = Path(first["option_b"])
+
+            second_res = _run_cli(
+                "stage",
+                "--bar",
+                str(staged_b),
+                "--candidate",
+                str(staged_a),
+                "--label",
+                "self-ref",
+                "--seed",
+                str(seed),
+                "--out-dir",
+                str(out_dir),
+            )
+            self.assertEqual(second_res.returncode, 0, msg=second_res.stderr)
+            second = json.loads(second_res.stdout)
+            self.assertEqual(Path(second["option_a"]).read_text(encoding="utf-8"), "CAND_KEEP")
+            self.assertEqual(Path(second["option_b"]).read_text(encoding="utf-8"), "BAR_KEEP")
+
+    def test_report_blocks_path_traversal_outside_blind_dir(self) -> None:
+        seed = _find_seed_for_candidate_slot("A")
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            out_dir = base / "staging"
+            secret = base / "outside_secret.txt"
+            secret.write_text("TOP_SECRET_LEAK_TOKEN", encoding="utf-8")
+            bar = base / "bar.txt"
+            cand = base / "cand.txt"
+            bar.write_text("bar", encoding="utf-8")
+            cand.write_text("cand", encoding="utf-8")
+
+            stage = json.loads(
+                _run_cli(
+                    "stage",
+                    "--bar",
+                    str(bar),
+                    "--candidate",
+                    str(cand),
+                    "--out-dir",
+                    str(out_dir),
+                    "--seed",
+                    str(seed),
+                ).stdout
+            )
+            _run_cli("reveal", "--manifest", stage["manifest"], "--winner", "A")
+            manifest_path = Path(stage["manifest"])
+            data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            data["slots"]["A"]["blind_path"] = str(secret)
+            data["slots"]["A"]["blind_paths"] = [str(secret)]
+            data["slots"]["A"]["source"] = str(secret)
+            data["slots"]["A"]["sources"] = [str(secret)]
+            manifest_path.write_text(json.dumps(data), encoding="utf-8")
+
+            report_res = _run_cli("report", "--out-dir", str(out_dir))
+            self.assertEqual(report_res.returncode, 0, msg=report_res.stderr)
+            html_text = Path(json.loads(report_res.stdout)["report_path"]).read_text(encoding="utf-8")
+            self.assertNotIn("TOP_SECRET_LEAK_TOKEN", html_text)
+            self.assertIn("outside staging blind/ directory was blocked", html_text)
+
+    def test_report_missing_snapshot_blocks_live_fallback_by_default_and_allows_with_flag(self) -> None:
+        seed = _find_seed_for_candidate_slot("A")
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            out_dir = base / "staging"
+            bar = base / "bar.txt"
+            cand = base / "cand.txt"
+            bar.write_text("BAR_LIVE", encoding="utf-8")
+            cand.write_text("CAND_LIVE_SECRET", encoding="utf-8")
+
+            stage = json.loads(
+                _run_cli(
+                    "stage",
+                    "--bar",
+                    str(bar),
+                    "--candidate",
+                    str(cand),
+                    "--out-dir",
+                    str(out_dir),
+                    "--seed",
+                    str(seed),
+                ).stdout
+            )
+            _run_cli("reveal", "--manifest", stage["manifest"], "--winner", "A")
+            Path(stage["option_a"]).unlink()
+
+            default_res = _run_cli("report", "--out-dir", str(out_dir))
+            self.assertEqual(default_res.returncode, 0, msg=default_res.stderr)
+            default_html = Path(json.loads(default_res.stdout)["report_path"]).read_text(encoding="utf-8")
+            self.assertNotIn("CAND_LIVE_SECRET", default_html)
+            self.assertIn("staged snapshot is missing", default_html)
+
+            fallback_res = _run_cli("report", "--out-dir", str(out_dir), "--allow-live-fallback")
+            self.assertEqual(fallback_res.returncode, 0, msg=fallback_res.stderr)
+            fallback_html = Path(json.loads(fallback_res.stdout)["report_path"]).read_text(encoding="utf-8")
+            self.assertIn("CAND_LIVE_SECRET", fallback_html)
+            self.assertIn("live fallback", fallback_html)
+
+    def test_report_multiview_regression_truncation_binary_svg_oversized_and_custom_output(self) -> None:
+        seed = _find_seed_for_candidate_slot("B")
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            out_dir = base / "staging"
+            empty_out = base / "no-sealed"
+            empty_out.mkdir()
+            custom_html = base / "custom" / "my-report.html"
+
+            # Missing sealed/ directory should still produce a valid empty report.
+            empty_res = _run_cli("report", "--out-dir", str(empty_out), "--output", str(custom_html))
+            self.assertEqual(empty_res.returncode, 0, msg=empty_res.stderr)
+            self.assertTrue(custom_html.is_file())
+            self.assertIn("Content-Security-Policy", custom_html.read_text(encoding="utf-8"))
+
+            bar_go = base / "bar.go"
+            cand_go = base / "cand.go"
+            bar_go.write_text("package main\n" + ("x" * 4500), encoding="utf-8")
+            cand_go.write_text("package main\nfunc main() {}\n", encoding="utf-8")
+            bar_svg = base / "bar.svg"
+            cand_svg = base / "cand.svg"
+            svg_body = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>'
+            bar_svg.write_text(svg_body, encoding="utf-8")
+            cand_svg.write_text(svg_body, encoding="utf-8")
+            bar_bin = base / "bar.bin"
+            cand_bin = base / "cand.bin"
+            bar_bin.write_bytes(b"\x00\x01\x02\x03")
+            cand_bin.write_bytes(b"\x04\x05\x06\x07")
+            bar_big = base / "bar_big.png"
+            cand_big = base / "cand_big.png"
+            oversized = b"\x89PNG" + (b"\x00" * (5 * 1024 * 1024 + 64))
+            bar_big.write_bytes(oversized)
+            cand_big.write_bytes(b"\x89PNG_SMALL")
+
+            stage = json.loads(
+                _run_cli(
+                    "stage",
+                    "--bar",
+                    str(bar_go),
+                    "--bar",
+                    str(bar_svg),
+                    "--bar",
+                    str(bar_bin),
+                    "--bar",
+                    str(bar_big),
+                    "--candidate",
+                    str(cand_go),
+                    "--candidate",
+                    str(cand_svg),
+                    "--candidate",
+                    str(cand_bin),
+                    "--candidate",
+                    str(cand_big),
+                    "--mode",
+                    "regression",
+                    "--round",
+                    "3",
+                    "--label",
+                    "multi-bundle",
+                    "--out-dir",
+                    str(out_dir),
+                    "--seed",
+                    str(seed),
+                ).stdout
+            )
+            _run_cli("reveal", "--manifest", stage["manifest"], "--winner", "B", "--gap", "Perf")
+
+            rep = _run_cli("report", "--out-dir", str(out_dir), "--output", str(custom_html))
+            self.assertEqual(rep.returncode, 0, msg=rep.stderr)
+            html_text = custom_html.read_text(encoding="utf-8")
+            self.assertIn("Regression check", html_text)
+            self.assertIn("Promoted (new round won)", html_text)
+            self.assertIn("Preview truncated to first 4,000 characters.", html_text)
+            self.assertIn("data:image/svg+xml;base64,", html_text)
+            self.assertIn("Binary artifact", html_text)
+            self.assertIn("Image too large to embed", html_text)
+            self.assertIn("Content-Security-Policy", html_text)
+
+    def test_stage_csprng_long_label_invalid_round_and_ext_mismatch_warning(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            out_dir = base / "staging"
+            bar = base / "ref.jpg"
+            cand = base / "our.png"
+            bar.write_bytes(b"jpg")
+            cand.write_bytes(b"png")
+
+            bad_round = _run_cli(
+                "stage",
+                "--bar",
+                str(bar),
+                "--candidate",
+                str(cand),
+                "--round",
+                "0",
+                "--out-dir",
+                str(out_dir),
+            )
+            self.assertNotEqual(bad_round.returncode, 0)
+            self.assertIn("error", json.loads(bad_round.stderr))
+
+            long_label = "a" * 250
+            res = _run_cli(
+                "stage",
+                "--bar",
+                str(bar),
+                "--candidate",
+                str(cand),
+                "--label",
+                long_label,
+                "--out-dir",
+                str(out_dir),
+            )
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+            self.assertNotIn("candidate", res.stdout.lower())
+            self.assertNotIn("bar", res.stdout.lower())
+            warning_obj = json.loads(res.stderr)
+            self.assertIn("different file extensions", warning_obj["warning"])
+            payload = json.loads(res.stdout)
+            self.assertLessEqual(len(payload["piece"]), 64)
+            self.assertTrue(payload["pair_id"].startswith(payload["piece"] + "-"))
+
+    def test_clean_refuses_unrelated_directory_without_force_and_handles_report_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            out_dir = base / "unrelated"
+            (out_dir / "blind").mkdir(parents=True)
+            keep_file = out_dir / "blind" / "do-not-delete.txt"
+            keep_file.write_text("precious", encoding="utf-8")
+
+            refused = _run_cli("clean", "--out-dir", str(out_dir))
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn("staging marker not found", json.loads(refused.stderr)["error"])
+            self.assertTrue(keep_file.is_file())
+
+            forced = _run_cli("clean", "--out-dir", str(out_dir), "--force")
+            self.assertEqual(forced.returncode, 0, msg=forced.stderr)
+            self.assertFalse((out_dir / "blind").exists())
+
+            report_dir_root = base / "report-is-dir"
+            (report_dir_root / "report.html").mkdir(parents=True)
+            dir_res = _run_cli("clean", "--out-dir", str(report_dir_root))
+            self.assertNotEqual(dir_res.returncode, 0)
+            self.assertIn("Refusing to remove directory", json.loads(dir_res.stderr)["error"])
+
+            # Empty blind/ must not bypass the staging guard when sealed/ holds unrelated files.
+            empty_blind_root = base / "empty-blind-unrelated-sealed"
+            (empty_blind_root / "blind").mkdir(parents=True)
+            (empty_blind_root / "sealed").mkdir(parents=True)
+            important_sealed = empty_blind_root / "sealed" / "important_unrelated.txt"
+            important_sealed.write_text("keep", encoding="utf-8")
+            bypass_res = _run_cli("clean", "--out-dir", str(empty_blind_root))
+            self.assertNotEqual(bypass_res.returncode, 0)
+            self.assertIn("staging marker not found", json.loads(bypass_res.stderr)["error"])
+            self.assertTrue(important_sealed.is_file())
+
+            # Standalone regular report.html with no marker is protected unless --force is passed.
+            standalone_report_root = base / "standalone-report"
+            standalone_report_root.mkdir(parents=True)
+            standalone_report = standalone_report_root / "report.html"
+            standalone_report.write_text("<html>keep</html>", encoding="utf-8")
+            rep_refused = _run_cli("clean", "--out-dir", str(standalone_report_root))
+            self.assertNotEqual(rep_refused.returncode, 0)
+            self.assertIn("staging marker not found", json.loads(rep_refused.stderr)["error"])
+            self.assertTrue(standalone_report.is_file())
+            rep_forced = _run_cli("clean", "--out-dir", str(standalone_report_root), "--force")
+            self.assertEqual(rep_forced.returncode, 0, msg=rep_forced.stderr)
+            self.assertFalse(standalone_report.exists())
+
+    def test_report_blocks_symlinked_blind_directory(self) -> None:
+        seed = _find_seed_for_candidate_slot("A")
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            out_dir = base / "staging"
+            external_dir = base / "external-blind"
+            external_dir.mkdir()
+            secret_file = external_dir / "leak.txt"
+            secret_file.write_text("SYMLINK_BLIND_SECRET", encoding="utf-8")
+
+            bar = base / "bar.txt"
+            cand = base / "cand.txt"
+            bar.write_text("bar", encoding="utf-8")
+            cand.write_text("cand", encoding="utf-8")
+
+            stage = json.loads(
+                _run_cli(
+                    "stage",
+                    "--bar",
+                    str(bar),
+                    "--candidate",
+                    str(cand),
+                    "--out-dir",
+                    str(out_dir),
+                    "--seed",
+                    str(seed),
+                ).stdout
+            )
+            _run_cli("reveal", "--manifest", stage["manifest"], "--winner", "A")
+
+            import shutil
+
+            shutil.rmtree(out_dir / "blind")
+            (out_dir / "blind").symlink_to(external_dir)
+
+            manifest_path = Path(stage["manifest"])
+            data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            data["slots"]["A"]["blind_path"] = str(out_dir / "blind" / "leak.txt")
+            data["slots"]["A"]["blind_paths"] = [str(out_dir / "blind" / "leak.txt")]
+            manifest_path.write_text(json.dumps(data), encoding="utf-8")
+
+            report_res = _run_cli("report", "--out-dir", str(out_dir))
+            self.assertEqual(report_res.returncode, 0, msg=report_res.stderr)
+            html_text = Path(json.loads(report_res.stdout)["report_path"]).read_text(encoding="utf-8")
+            self.assertNotIn("SYMLINK_BLIND_SECRET", html_text)
+            self.assertIn("outside staging blind/ directory was blocked", html_text)
+
 
 if __name__ == "__main__":
     unittest.main()

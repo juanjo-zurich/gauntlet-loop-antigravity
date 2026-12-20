@@ -132,4 +132,101 @@ if [ ! -L "${SYMLINK_UNINSTALL_BASE}/gauntlet-loop" ]; then
 fi
 assert_file "${REAL_DIR}/keep-safe.txt" "symlink target contents preserved"
 
+echo "10. Test --ref rejects path traversal and invalid characters"
+for bad_ref in "../evil" "/main" "main?a=1" "bad ref" "heads/a..b" "main/" "." "./main" "a/./b" "a/."; do
+  set +e
+  bash "${INSTALLER}" --dest "${TMP_ROOT}/ref-check" --ref "${bad_ref}" --dry-run >/dev/null 2>&1
+  REF_RC=$?
+  set -e
+  if [ "${REF_RC}" -eq 0 ]; then
+    printf 'FAIL: invalid --ref should exit non-zero: %s\n' "${bad_ref}" >&2
+    exit 1
+  fi
+done
+
+echo "11. Test install refuses unrelated folder without SKILL.md unless --force"
+OVERWRITE_BASE="${TMP_ROOT}/overwrite-guard"
+mkdir -p "${OVERWRITE_BASE}/gauntlet-loop"
+echo "preserve" > "${OVERWRITE_BASE}/gauntlet-loop/keep-me.txt"
+set +e
+bash "${INSTALLER}" --dest "${OVERWRITE_BASE}" >/dev/null 2>&1
+GUARD_RC=$?
+set -e
+if [ "${GUARD_RC}" -eq 0 ]; then
+  printf 'FAIL: install should refuse overwriting unrelated directory without --force\n' >&2
+  exit 1
+fi
+assert_file "${OVERWRITE_BASE}/gauntlet-loop/keep-me.txt" "unrelated folder preserved on install"
+bash "${INSTALLER}" --dest "${OVERWRITE_BASE}" --force >/dev/null
+assert_absent "${OVERWRITE_BASE}/gauntlet-loop/keep-me.txt" "unrelated file replaced with --force"
+assert_file "${OVERWRITE_BASE}/gauntlet-loop/SKILL.md" "SKILL.md installed with --force"
+
+echo "12. Test local install excludes __pycache__, *.pyc, and .DS_Store"
+FAKE_REPO="${TMP_ROOT}/fake-repo"
+mkdir -p "${FAKE_REPO}"
+cp "${INSTALLER}" "${FAKE_REPO}/install.sh"
+cp -R "${REPO_ROOT}/skills" "${FAKE_REPO}/skills"
+mkdir -p "${FAKE_REPO}/skills/gauntlet-loop/scripts/__pycache__"
+touch "${FAKE_REPO}/skills/gauntlet-loop/scripts/__pycache__/blind_pair.cpython-315.pyc"
+touch "${FAKE_REPO}/skills/gauntlet-loop/.DS_Store"
+CLEAN_BASE="${TMP_ROOT}/clean-install"
+bash "${FAKE_REPO}/install.sh" --dest "${CLEAN_BASE}" >/dev/null
+assert_absent "${CLEAN_BASE}/gauntlet-loop/scripts/__pycache__" "__pycache__ excluded"
+assert_absent "${CLEAN_BASE}/gauntlet-loop/.DS_Store" ".DS_Store excluded"
+assert_file "${CLEAN_BASE}/gauntlet-loop/SKILL.md" "SKILL.md installed cleanly"
+
+echo "13. Test ANTIGRAVITY_SKILLS_DIR override and empty HOME failure"
+CUSTOM_SKILLS_DIR="${TMP_ROOT}/custom skills dir"
+ANTIGRAVITY_SKILLS_DIR="${CUSTOM_SKILLS_DIR}" bash "${INSTALLER}" --global >/dev/null
+assert_file "${CUSTOM_SKILLS_DIR}/gauntlet-loop/SKILL.md" "installed via ANTIGRAVITY_SKILLS_DIR"
+set +e
+env -i PATH="${PATH}" HOME="" bash "${INSTALLER}" --global >/dev/null 2>&1
+NO_HOME_RC=$?
+set -e
+if [ "${NO_HOME_RC}" -eq 0 ]; then
+  printf 'FAIL: empty HOME without ANTIGRAVITY_SKILLS_DIR should exit non-zero\n' >&2
+  exit 1
+fi
+
+echo "14. Test require_value rejects flag-like values"
+set +e
+bash "${INSTALLER}" --workspace --dry-run >/dev/null 2>&1
+FLAG_VAL_RC=$?
+set -e
+if [ "${FLAG_VAL_RC}" -eq 0 ]; then
+  printf 'FAIL: --workspace --dry-run should exit non-zero\n' >&2
+  exit 1
+fi
+
+echo "15. Test --uninstall --dry-run preserves install and missing target exits 0"
+bash "${INSTALLER}" --dest "${CLEAN_BASE}" --uninstall --dry-run >/dev/null
+assert_file "${CLEAN_BASE}/gauntlet-loop/SKILL.md" "uninstall --dry-run preserves SKILL.md"
+bash "${INSTALLER}" --dest "${TMP_ROOT}/does-not-exist-uninstall" --uninstall >/dev/null
+
+echo "16. Test install refuses valid symlink without --force and replaces safely with --force"
+VALID_SYM_BASE="${TMP_ROOT}/valid-symlink-install"
+VALID_SYM_TARGET="${TMP_ROOT}/valid-symlink-target"
+mkdir -p "${VALID_SYM_BASE}" "${VALID_SYM_TARGET}"
+echo "original-target" > "${VALID_SYM_TARGET}/keep-target.txt"
+ln -s "${VALID_SYM_TARGET}" "${VALID_SYM_BASE}/gauntlet-loop"
+set +e
+bash "${INSTALLER}" --dest "${VALID_SYM_BASE}" >/dev/null 2>&1
+VALID_SYM_RC=$?
+set -e
+if [ "${VALID_SYM_RC}" -eq 0 ]; then
+  printf 'FAIL: install should refuse overwriting valid symlink without --force\n' >&2
+  exit 1
+fi
+if [ ! -L "${VALID_SYM_BASE}/gauntlet-loop" ]; then
+  printf 'FAIL: valid symlink should remain untouched without --force\n' >&2
+  exit 1
+fi
+bash "${INSTALLER}" --dest "${VALID_SYM_BASE}" --force >/dev/null
+if [ -L "${VALID_SYM_BASE}/gauntlet-loop" ]; then
+  printf 'FAIL: valid symlink should be replaced with real directory under --force\n' >&2
+  exit 1
+fi
+assert_file "${VALID_SYM_BASE}/gauntlet-loop/SKILL.md" "SKILL.md installed over valid symlink with --force"
+assert_file "${VALID_SYM_TARGET}/keep-target.txt" "original symlink target contents preserved"
+
 echo "PASS: all installer tests passed"

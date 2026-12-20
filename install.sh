@@ -10,16 +10,29 @@ DEST_BASE=""
 REF="main"
 DRY_RUN=0
 UNINSTALL=0
+FORCE=0
 
 TMP_DL_DIR=""
 TMP_STAGE_DIR=""
+BACKUP_PARENT=""
+BACKUP_DIR=""
+TARGET_DIR=""
+SWAP_IN_PROGRESS=0
 
 cleanup() {
+  if [ "${SWAP_IN_PROGRESS}" -eq 1 ] && [ -n "${TARGET_DIR}" ] \
+    && [ ! -e "${TARGET_DIR}" ] && [ ! -L "${TARGET_DIR}" ] \
+    && [ -n "${BACKUP_DIR}" ] && { [ -e "${BACKUP_DIR}" ] || [ -L "${BACKUP_DIR}" ]; }; then
+    mv -- "${BACKUP_DIR}" "${TARGET_DIR}" || true
+  fi
+  if [ -n "${BACKUP_PARENT}" ] && [ -d "${BACKUP_PARENT}" ]; then
+    rm -rf -- "${BACKUP_PARENT}"
+  fi
   if [ -n "${TMP_DL_DIR}" ] && [ -d "${TMP_DL_DIR}" ]; then
-    rm -rf "${TMP_DL_DIR}"
+    rm -rf -- "${TMP_DL_DIR}"
   fi
   if [ -n "${TMP_STAGE_DIR}" ] && [ -d "${TMP_STAGE_DIR}" ]; then
-    rm -rf "${TMP_STAGE_DIR}"
+    rm -rf -- "${TMP_STAGE_DIR}"
   fi
 }
 trap cleanup EXIT
@@ -37,6 +50,7 @@ Options:
   --dest <path>        Install into <path>/gauntlet-loop.
   --ref <git-ref>      Branch or tag for remote GitHub install (default: main).
   --dry-run            Show planned operations without modifying files.
+  --force              Allow overwriting an existing non-skill directory or symlink at the target path.
   --uninstall          Remove gauntlet-loop from the selected target directory.
   -h, --help           Show this help message and exit.
 
@@ -57,6 +71,38 @@ require_value() {
   if [ "$#" -lt 2 ] || [ -z "$2" ]; then
     die "Option $1 requires a non-empty value."
   fi
+  case "$2" in
+    -*)
+      die "Option $1 requires a value, got flag '$2'."
+      ;;
+  esac
+}
+
+strip_trailing_slashes() {
+  local val="$1"
+  while [ "${#val}" -gt 1 ] && [ "${val%/}" != "${val}" ]; do
+    val="${val%/}"
+  done
+  printf '%s' "${val}"
+}
+
+validate_ref() {
+  local val="$1"
+  local ref_re='^[A-Za-z0-9._/-]+$'
+  if [ -z "${val}" ]; then
+    die "Option --ref requires a non-empty git ref."
+  fi
+  if ! [[ "${val}" =~ ${ref_re} ]]; then
+    die "Invalid --ref '${val}': only letters, digits, '.', '_', '/', and '-' are allowed."
+  fi
+  case "${val}" in
+    -*|/*|*/|*..*|*//*)
+      die "Invalid --ref '${val}': must not start/end with '/', start with '-', or contain '..' or '//'."
+      ;;
+    .|./*|*/./*|*/.)
+      die "Invalid --ref '${val}': must not contain dot-only path segments ('.')."
+      ;;
+  esac
 }
 
 while [ "$#" -gt 0 ]; do
@@ -79,11 +125,16 @@ while [ "$#" -gt 0 ]; do
       ;;
     --ref)
       require_value "$1" "${2:-}"
+      validate_ref "$2"
       REF="$2"
       shift 2
       ;;
     --dry-run)
       DRY_RUN=1
+      shift
+      ;;
+    --force)
+      FORCE=1
       shift
       ;;
     --uninstall)
@@ -102,13 +153,29 @@ done
 
 case "${MODE}" in
   global)
-    TARGET_BASE="${ANTIGRAVITY_SKILLS_DIR:-${HOME}/.gemini/config/skills}"
+    if [ -n "${ANTIGRAVITY_SKILLS_DIR:-}" ]; then
+      TARGET_BASE="$(strip_trailing_slashes "${ANTIGRAVITY_SKILLS_DIR}")"
+    elif [ -n "${HOME:-}" ]; then
+      home_clean="$(strip_trailing_slashes "${HOME}")"
+      if [ "${home_clean}" = "/" ]; then
+        TARGET_BASE="/.gemini/config/skills"
+      else
+        TARGET_BASE="${home_clean}/.gemini/config/skills"
+      fi
+    else
+      die "HOME is unset or empty; set HOME, ANTIGRAVITY_SKILLS_DIR, or pass --dest / --workspace."
+    fi
     ;;
   workspace)
-    TARGET_BASE="${WORKSPACE_PATH%/}/.agents/skills"
+    ws_clean="$(strip_trailing_slashes "${WORKSPACE_PATH}")"
+    if [ "${ws_clean}" = "/" ]; then
+      TARGET_BASE="/.agents/skills"
+    else
+      TARGET_BASE="${ws_clean}/.agents/skills"
+    fi
     ;;
   dest)
-    TARGET_BASE="${DEST_BASE%/}"
+    TARGET_BASE="$(strip_trailing_slashes "${DEST_BASE}")"
     ;;
   *)
     die "Invalid install mode: ${MODE}"
@@ -119,7 +186,11 @@ if [ -z "${TARGET_BASE}" ]; then
   die "Resolved target base directory is empty."
 fi
 
-TARGET_DIR="${TARGET_BASE}/${SKILL_NAME}"
+if [ "${TARGET_BASE}" = "/" ]; then
+  TARGET_DIR="/${SKILL_NAME}"
+else
+  TARGET_DIR="${TARGET_BASE}/${SKILL_NAME}"
+fi
 
 if [ "${UNINSTALL}" -eq 1 ]; then
   if [ ! -e "${TARGET_DIR}" ] && [ ! -L "${TARGET_DIR}" ]; then
@@ -139,9 +210,26 @@ if [ "${UNINSTALL}" -eq 1 ]; then
     printf '[dry-run] Would remove %s\n' "${TARGET_DIR}"
     exit 0
   fi
-  rm -rf "${TARGET_DIR}"
+  rm -rf -- "${TARGET_DIR}"
   printf 'Uninstalled %s from %s\n' "${SKILL_NAME}" "${TARGET_DIR}"
   exit 0
+fi
+
+# Validate target safety before downloading or staging files.
+if [ -e "${TARGET_DIR}" ] || [ -L "${TARGET_DIR}" ]; then
+  if [ -L "${TARGET_DIR}" ] && [ ! -e "${TARGET_DIR}" ]; then
+    : # Broken symlink can always be replaced cleanly.
+  elif [ "${FORCE}" -ne 1 ]; then
+    if [ -L "${TARGET_DIR}" ]; then
+      die "Refusing to overwrite symlink ${TARGET_DIR} without --force."
+    fi
+    if [ ! -d "${TARGET_DIR}" ]; then
+      die "Refusing to overwrite non-directory ${TARGET_DIR} without --force."
+    fi
+    if [ ! -f "${TARGET_DIR}/SKILL.md" ]; then
+      die "Refusing to overwrite ${TARGET_DIR}: SKILL.md not found (pass --force to override)."
+    fi
+  fi
 fi
 
 # Resolve source skill directory: local checkout first, remote GitHub tarball fallback.
@@ -158,6 +246,7 @@ if [ -n "${SCRIPT_PATH}" ] && [ -f "${SCRIPT_PATH}" ]; then
 fi
 
 if [ -z "${SOURCE_SKILL_DIR}" ]; then
+  validate_ref "${REF}"
   if [ "${DRY_RUN}" -eq 1 ]; then
     printf '[dry-run] Would download https://github.com/%s (ref: %s)\n' "${REPO_SLUG}" "${REF}"
     printf '[dry-run] Would install %s into %s\n' "${SKILL_NAME}" "${TARGET_DIR}"
@@ -197,10 +286,11 @@ if [ "${DRY_RUN}" -eq 1 ]; then
   exit 0
 fi
 
-mkdir -p "${TARGET_BASE}"
+mkdir -p -- "${TARGET_BASE}"
 TMP_STAGE_DIR="$(mktemp -d "${TARGET_BASE}/.${SKILL_NAME}.tmp.XXXXXX")"
 
-cp -R "${SOURCE_SKILL_DIR}/." "${TMP_STAGE_DIR}/"
+cp -R -- "${SOURCE_SKILL_DIR}/." "${TMP_STAGE_DIR}/"
+find "${TMP_STAGE_DIR}" \( -name '__pycache__' -o -name '.DS_Store' -o -name '*.pyc' -o -name '*.pyo' \) -exec rm -rf -- {} +
 if [ -f "${TMP_STAGE_DIR}/scripts/blind_pair.py" ]; then
   chmod +x "${TMP_STAGE_DIR}/scripts/blind_pair.py"
 fi
@@ -212,18 +302,24 @@ fi
 
 # Clean replace so stale files or broken symlinks from previous installs do not linger.
 if [ -e "${TARGET_DIR}" ] || [ -L "${TARGET_DIR}" ]; then
-  BACKUP_DIR="${TARGET_BASE}/.${SKILL_NAME}.bak.$$"
-  rm -rf "${BACKUP_DIR}"
-  mv "${TARGET_DIR}" "${BACKUP_DIR}"
-  if ! mv "${TMP_STAGE_DIR}" "${TARGET_DIR}"; then
-    mv "${BACKUP_DIR}" "${TARGET_DIR}"
+  BACKUP_PARENT="$(mktemp -d "${TARGET_BASE}/.${SKILL_NAME}.bak.XXXXXX")"
+  BACKUP_DIR="${BACKUP_PARENT}/${SKILL_NAME}"
+  SWAP_IN_PROGRESS=1
+  mv -- "${TARGET_DIR}" "${BACKUP_DIR}"
+  if ! mv -- "${TMP_STAGE_DIR}" "${TARGET_DIR}"; then
+    mv -- "${BACKUP_DIR}" "${TARGET_DIR}"
+    SWAP_IN_PROGRESS=0
     die "Failed to move staged skill into ${TARGET_DIR}; previous install restored."
   fi
-  rm -rf "${BACKUP_DIR}"
+  SWAP_IN_PROGRESS=0
+  TMP_STAGE_DIR=""
+  rm -rf -- "${BACKUP_PARENT}"
+  BACKUP_PARENT=""
+  BACKUP_DIR=""
 else
-  mv "${TMP_STAGE_DIR}" "${TARGET_DIR}"
+  mv -- "${TMP_STAGE_DIR}" "${TARGET_DIR}"
+  TMP_STAGE_DIR=""
 fi
-TMP_STAGE_DIR=""
 
 printf 'Installed %s from %s\n' "${SKILL_NAME}" "${SOURCE_LABEL}"
 printf 'Location: %s\n' "${TARGET_DIR}"

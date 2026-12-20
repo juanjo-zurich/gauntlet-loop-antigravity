@@ -54,8 +54,9 @@ cd gauntlet-loop-antigravity
 | `--global` | Install globally into `~/.gemini/config/skills/gauntlet-loop` (default) |
 | `--workspace <path>` | Install into `<path>/.agents/skills/gauntlet-loop` |
 | `--dest <path>` | Install into `<path>/gauntlet-loop` |
-| `--ref <git-ref>` | Choose branch or tag for remote GitHub install (default: `main`) |
+| `--ref <git-ref>` | Choose branch or tag for remote GitHub install (default: `main`, validated allowlist) |
 | `--dry-run` | Print planned actions without writing files |
+| `--force` | Allow overwriting an existing non-skill directory or symlink at the target path |
 | `--uninstall` | Remove `gauntlet-loop` safely (refuses to delete directories without `SKILL.md`) |
 
 ## Usage
@@ -75,7 +76,7 @@ Four filled examples (including MVP Polish v1 → v2) live in [`skills/gauntlet-
 
 ## `blind_pair.py` CLI
 
-Zero-dependency Python 3.9+ utility that strips original filenames, timestamps, and metadata before the critic inspects either artifact, records revealed verdicts, and builds a self-contained side-by-side HTML report:
+Zero-dependency Python 3.9+ utility that strips **filesystem** metadata (original filenames, timestamps, and extended attributes — note that embedded file metadata such as EXIF or PDF properties is not stripped) before the critic inspects either artifact, records revealed verdicts (protected against silent overwrite without `--force`), and builds a self-contained side-by-side HTML report reading only frozen snapshots inside `blind/` by default (pass `--allow-live-fallback` to opt in to live sources):
 
 ```bash
 # 1a. Stage a single artifact pair (stdout never leaks roles or mode)
@@ -113,7 +114,7 @@ python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py stage \
 python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py report \
   --out-dir .blind-staging
 
-# 5. Clean staging artifacts (add --keep-report to retain report.html)
+# 5. Clean staging artifacts (add --keep-report to retain report.html; --force if marker missing)
 python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py clean \
   --out-dir .blind-staging \
   --keep-report
@@ -133,4 +134,4 @@ Licensed under [Creative Commons Attribution 4.0 International (CC BY 4.0)](LICE
 
 - **Original technique:** [Matt Shumer](https://github.com/mshumer) — Gauntlet Loop / [`Claude-of-Duty`](https://github.com/mshumer/Claude-of-Duty).
 - **Original skill packaging:** Jay E at [RoboNuggets](https://robonuggets.com) — [`robonuggets/gauntlet-loop`](https://github.com/robonuggets/gauntlet-loop).
-- **Modifications in this edition:** Adapted for Google Antigravity (`invoke_subagent`, `run_workflow`, `/goal`), added greenfield vs MVP polish/brief guardrails, evidence harness checks, critic model discipline, `scripts/blind_pair.py` single/multi-view blind staging with blind regression guard (`--mode regression`), post-reveal HTML reporting (`report`), round caps with stall detection and human hand-off, final integration gate, bilingual READMEs, automated tests, and cross-platform `install.sh`.
+- **Modifications in this edition:** Adapted for Google Antigravity (`invoke_subagent`, `/goal`), added greenfield vs MVP polish/brief guardrails, evidence harness checks, critic model discipline, `scripts/blind_pair.py` single/multi-view blind staging with blind regression guard (`--mode regression`) and post-reveal HTML reporting (`report`), round caps with stall detection and human hand-off, final integration gate, bilingual READMEs, automated tests, and cross-platform `install.sh`.

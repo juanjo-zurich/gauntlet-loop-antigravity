@@ -16,13 +16,13 @@ Four complete filled prompts demonstrating how the template adapts to greenfield
 **Generated prompt:**
 
 ```
-Build a landing page for a running brand. Athletic, peak performance, dark and green, energetic, aimed at young active runners. It needs to feel alive, responsive, and unmistakable.
+Build a dark, green, energetic landing page for a running brand aimed at young runners.
 
-The bar is Nike's current running campaign page. Pre-flight capture the real live page at identical desktop and mobile viewports before writing code; if anti-bot gates, login walls, or network errors block capture, stop and ask for another fetchable bar. Before Round 1, create a small reproducible screenshot harness so every round captures identical viewports.
+The bar is Nike's current running campaign page. Pre-flight capture it at identical desktop and mobile viewports before coding; if blocked, stop and ask for another bar. Before Round 1, build a reproducible screenshot harness for identical captures every round.
 
-Split this into the smallest independently judgeable pieces: hero, motion, typography, color system, imagery, interaction, and mobile layout. Run coupled pieces sequentially with a single owner; parallelize only independent pieces in isolated workspaces (share or branch). For each piece, launch a Builder and a separate fresh-context Harsh Critic via invoke_subagent; keep the Critic at least as capable as the Builder (use faster models only for screenshot helper steps). Stage desktop and mobile pairs together with ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py so the Critic only sees neutral option_A and option_B bundles. Require a binary A or B pick (no 1-10 scores) and the single biggest remaining gap, then record reveal with --gap.
+Split into small judgeable pieces: hero, typography, color, imagery, motion, interaction, and mobile layout. Run coupled pieces sequentially with one owner; parallelize only independent pieces in isolated workspaces (share/branch). For each piece, run a Builder and fresh-context Harsh Critic via invoke_subagent; keep the Critic at least as capable as the Builder (lighter models for capture helpers only). Stage desktop and mobile pairs with ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py so the Critic sees only neutral option_A and option_B bundles. Require a binary A/B pick (no scores) and the single biggest gap; record reveal with --gap.
 
-On Round 2+, if the bar wins, stage Candidate(N) against Best_So_Far with --mode regression --round N and promote only if it wins blind. Stop each piece on a blind win, after 5 rounds, or after 2 identical gaps in a row, handing back the best candidate plus remaining gap for human sign-off. Finish with a full integration gate covering build, types, accessibility, and responsive layout, and generate blind_pair.py report.
+On Round 2+, if the bar wins, stage Candidate(N) vs Best_So_Far with --mode regression --round N and promote only on a blind win. Stop on a blind win, after 5 rounds, or after 2 identical gaps, returning the best candidate for human sign-off. Finish with an integration gate and report via that same script.
 ```
 
 ## 2. Non-Visual Writing Goal
@@ -39,13 +39,13 @@ On Round 2+, if the bar wins, stage Candidate(N) against Best_So_Far with --mode
 **Generated prompt:**
 
 ```
-Write a 2000-word explainer on vector databases for curious readers who are smart but not software engineers.
+Build a 2000-word explainer on vector databases for smart non-engineers.
 
-The bar is Julia Evans' published technical writing. Pre-flight fetch three of her actual published posts before drafting a line, and compare directly against them rather than a summary of her tone; if fetching fails, stop and ask for an accessible substitute bar. Before Round 1, set up a quick word-count and excerpt-extraction check so every round produces comparable samples.
+The bar is three published Julia Evans posts. Pre-flight fetch them before drafting; if blocked, stop and ask for another bar. Before Round 1, set up a reproducible word-count and excerpt-extraction check so every round produces comparable samples.
 
-Split this into the smallest independently judgeable pieces: opening hook, core concept explanations, diagrams, analogies, and ending. For each piece, launch a Writer and a separate fresh-context Harsh Critic via invoke_subagent; keep the Critic at least as capable as the Writer. Strip bylines and stage both excerpts with ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py so the Critic only inspects neutral option_A and option_B markdown files. Require a binary A or B pick for whichever excerpt a non-engineer would understand faster (no scores) and the single biggest remaining gap, then record reveal with --gap.
+Split into small judgeable pieces: opening hook, core concepts, diagrams, analogies, and ending. Run coupled pieces sequentially with one owner. For each piece, launch a Writer and fresh-context Harsh Critic via invoke_subagent; keep the Critic at least as capable as the Writer. Strip bylines and stage excerpts with ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py so the Critic sees only neutral option_A and option_B markdown files. Require a binary A/B pick for whichever draft reads clearer (no scores) and the single biggest gap; record reveal with --gap.
 
-On Round 2+, if the bar wins, stage Candidate(N) against Best_So_Far with --mode regression --round N and promote only if it wins blind. Stop each piece on a blind win, after 4 rounds, or after 2 identical gaps in a row, handing back the best draft plus remaining gap for human sign-off. Finish with an integration gate verifying word count (~2000 words), flow, terminology consistency, and clarity, and generate blind_pair.py report.
+On Round 2+, if the bar wins, stage Candidate(N) vs Best_So_Far with --mode regression --round N and promote only on a blind win. Stop on a blind win, after 4 rounds, or after 2 identical gaps, returning the best draft plus remaining gap for human sign-off. Finish with an integration gate on length (~2000 words), flow, terminology, and clarity, plus report via that same script.
 ```
 
 ## 3. Code + Benchmark Goal
@@ -62,13 +62,13 @@ On Round 2+, if the bar wins, stage Candidate(N) against Best_So_Far with --mode
 **Generated prompt:**
 
 ```
-Build a fast CLI tool that reads NDJSON structured logs from stdin or files and renders readable, color-coded output with graceful handling of malformed lines.
+Build a fast CLI tool parsing NDJSON logs from stdin or files into readable, color-coded output that handles malformed lines.
 
-The bar is pino-pretty's actual output quality and its throughput benchmark on 100k log lines. Pre-flight fetch the real pino-pretty repository and capture sample rendered outputs plus baseline benchmark numbers before writing code; if blocked, stop and ask for another fetchable bar. Before Round 1, create a reproducible benchmark and sample-output harness running the exact same 100k-line input each round.
+The bar is pino-pretty's output quality and throughput on 100k log lines. Pre-flight fetch pino-pretty and capture sample outputs plus baseline numbers before coding; if blocked, stop and ask for another bar. Before Round 1, build a reproducible benchmark harness using the same 100k-line fixture every round.
 
-Split this into independently judgeable pieces: CLI ergonomics and flags, line formatting and timestamp/level alignment, malformed-line resilience, and streaming throughput. For each piece, launch a Builder and a separate fresh-context Harsh Critic via invoke_subagent; keep the Critic at least as capable as the Builder (use faster models only for fixture generation or helper steps). Stage comparable output files with ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py so the Critic only sees neutral option_A and option_B files. Require a binary A or B pick (no scores) using both readability and benchmark numbers, plus the single biggest remaining gap, then record reveal with --gap.
+Split into judgeable pieces: CLI flags, line formatting, malformed-line resilience, and streaming throughput. Run coupled pieces sequentially with one owner; parallelize only independent pieces in isolated workspaces (share/branch). For each piece, run a Builder and fresh-context Harsh Critic via invoke_subagent; keep the Critic at least as capable as the Builder (lighter models for fixture helpers only). Stage comparable outputs with ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py so the Critic sees only neutral option_A and option_B files. Require a binary A/B pick (no scores) on readability and throughput plus the single biggest gap; record reveal with --gap.
 
-On Round 2+, if the bar wins, stage Candidate(N) against Best_So_Far with --mode regression --round N and promote only if it wins blind. Stop each piece on a blind win matching or beating baseline throughput, after 5 rounds, or after 2 identical gaps in a row, handing back the best build plus remaining gap for human sign-off. Finish with an integration gate covering unit tests, edge cases, types, build, and end-to-end CLI benchmark, and generate blind_pair.py report.
+On Round 2+, if the bar wins, stage Candidate(N) vs Best_So_Far with --mode regression --round N and promote only on a blind win. Stop on a blind win matching baseline speed, after 5 rounds, or after 2 identical gaps, then run tests, types, build, benchmark gate, and report via that same script.
 ```
 
 ## 4. MVP Polish / Overdrive Goal (v1 → v2 with Brand Constraints)
@@ -85,11 +85,11 @@ On Round 2+, if the bar wins, stage Candidate(N) against Best_So_Far with --mode
 **Generated prompt:**
 
 ```
-Polish and upgrade our existing SaaS pricing page in src/pages/Pricing.tsx while strictly preserving our approved brand palette, logo, typography family, tier structure, and legal billing copy.
+Polish and upgrade src/pages/Pricing.tsx while preserving our brand palette, logo, font, tiers, and billing copy.
 
-The bar is Linear's live pricing page. Pre-flight capture Linear's real page at identical desktop and mobile viewports before touching code; if login, anti-bot gates, or network errors block capture, stop and ask for another fetchable bar. Before Round 1, create a reproducible screenshot script that captures both desktop and mobile views of our app at those exact dimensions.
+The bar is Linear's live pricing page. Pre-flight capture identical desktop and mobile viewports before editing; if blocked, stop and ask for another bar. Before Round 1, build a reproducible screenshot harness.
 
-Split the polish into independently judgeable pieces: hero and toggle hierarchy, tier comparison cards, feature matrix readability, FAQ clarity, and mobile spacing. Run coupled pieces sequentially with a single owner; parallelize only independent pieces in isolated workspaces (share or branch). For each piece, launch a Builder and a separate fresh-context Harsh Critic via invoke_subagent; keep the Critic at least as capable as the Builder (use faster models only for screenshot capture). Stage desktop and mobile pairs together using ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py so the Critic only sees neutral option_A and option_B bundles. Require a binary A or B pick (no 1-10 scores), automatic failure on any brand or copy violation, and the single biggest remaining gap, then record reveal with --gap.
+Split into judgeable pieces: hero and toggle, tier cards, feature matrix, FAQ, and mobile spacing. Run coupled pieces sequentially with one owner; parallelize independent pieces in isolated workspaces (share/branch). For each piece, launch a Builder and fresh-context Harsh Critic via invoke_subagent; keep the Critic at least as capable as the Builder (lighter models for capture only). Stage desktop and mobile pairs with ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py so the Critic sees neutral option_A/option_B bundles. Require a binary A/B pick (no scores), automatic fail on brand or copy violations, and the single biggest gap; record reveal with --gap.
 
-On Round 2+, if the bar wins, stage Candidate(N) against Best_So_Far with --mode regression --round N and promote only if it wins blind. Stop each piece on a blind win, after 4 rounds, or after 2 identical gaps in a row, handing back the best candidate plus remaining gap for human sign-off. Finish with a full integration gate covering types, build, tests, accessibility, and cohesive full-page review, and generate blind_pair.py report (clean --keep-report afterward).
+On Round 2+, if the bar wins, stage Candidate(N) vs Best_So_Far with --mode regression --round N and promote only on a blind win. Stop on a blind win, after 4 rounds, or after 2 identical gaps, returning the best candidate for human sign-off. Finish with an integration gate and report via that script.
 ```

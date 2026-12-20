@@ -54,8 +54,9 @@ cd gauntlet-loop-antigravity
 | `--global` | Instala de forma global en `~/.gemini/config/skills/gauntlet-loop` (por defecto) |
 | `--workspace <ruta>` | Instala en `<ruta>/.agents/skills/gauntlet-loop` |
 | `--dest <ruta>` | Instala en `<ruta>/gauntlet-loop` |
-| `--ref <git-ref>` | Rama o etiqueta para instalación remota desde GitHub (por defecto: `main`) |
+| `--ref <git-ref>` | Rama o etiqueta para instalación remota desde GitHub (por defecto: `main`, validada con lista blanca) |
 | `--dry-run` | Simula las acciones sin modificar archivos |
+| `--force` | Permite sobrescribir una carpeta ajena o enlace simbólico existente en la ruta destino |
 | `--uninstall` | Desinstala `gauntlet-loop` de forma segura (no borra carpetas sin `SKILL.md`) |
 
 ## Cómo se usa
@@ -75,7 +76,7 @@ Tienes cuatro ejemplos completos (incluido pulido de MVP v1 → v2) en [`skills/
 
 ## CLI `blind_pair.py`
 
-Utilidad en Python 3.9+ sin dependencias externas que elimina nombres originales, marcas de tiempo y metadatos antes de que el crítico vea ninguna versión, guarda los veredictos revelados y genera un informe HTML lado a lado autocontenido:
+Utilidad en Python 3.9+ sin dependencias externas que elimina metadatos del **sistema de archivos** (nombres originales, marcas de tiempo y atributos extendidos — los metadatos incrustados como EXIF o PDF no se eliminan) antes de que el crítico vea ninguna versión, guarda los veredictos revelados (protegidos frente a sobrescritura accidental sin `--force`) y genera un informe HTML lado a lado autocontenido leyendo por defecto solo instantáneas dentro de `blind/` (usa `--allow-live-fallback` para permitir archivos origen en vivo):
 
 ```bash
 # 1a. Preparar un par simple (la salida no revela roles ni modo)
@@ -113,7 +114,7 @@ python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py stage \
 python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py report \
   --out-dir .blind-staging
 
-# 5. Limpiar archivos temporales (usa --keep-report para conservar report.html)
+# 5. Limpiar archivos temporales (--keep-report conserva report.html; --force si falta el marcador)
 python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py clean \
   --out-dir .blind-staging \
   --keep-report
@@ -133,4 +134,4 @@ Distribuido bajo licencia [Creative Commons Attribution 4.0 International (CC BY
 
 - **Técnica original:** [Matt Shumer](https://github.com/mshumer) — Gauntlet Loop / [`Claude-of-Duty`](https://github.com/mshumer/Claude-of-Duty).
 - **Empaquetado original:** Jay E en [RoboNuggets](https://robonuggets.com) — [`robonuggets/gauntlet-loop`](https://github.com/robonuggets/gauntlet-loop).
-- **Cambios en esta edición:** adaptación nativa a Google Antigravity (`invoke_subagent`, `run_workflow`, `/goal`), modos desde cero y pulido sobre MVP con reglas de marca, arnés de evidencia previo, disciplina de modelos para el crítico, `scripts/blind_pair.py` con soporte simple/multivista, guardia antirregresión ciega (`--mode regression`) e informe HTML post-revelado (`report`), tope de 5 rondas con detección de estancamiento y entrega humana, puerta final de integración, documentación bilingüe, pruebas automatizadas e instalador multiplataforma `install.sh`.
+- **Cambios en esta edición:** adaptación nativa a Google Antigravity (`invoke_subagent`, `/goal`), modos desde cero y pulido sobre MVP con reglas de marca, arnés de evidencia previo, disciplina de modelos para el crítico, `scripts/blind_pair.py` con soporte simple/multivista, guardia antirregresión ciega (`--mode regression`) e informe HTML post-revelado (`report`), tope de 5 rondas con detección de estancamiento y entrega humana, puerta final de integración, documentación bilingüe, pruebas automatizadas e instalador multiplataforma `install.sh`.
