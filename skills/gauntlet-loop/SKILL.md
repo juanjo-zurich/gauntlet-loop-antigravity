@@ -14,7 +14,7 @@ license: CC-BY-4.0
 compatibility: Requires Python 3.9+ (stdlib only) for blind_pair.py; designed for Google Antigravity and compatible Agent Skills clients.
 metadata:
   author: juanjo-zurich
-  version: "2.2.0"
+  version: "2.3.0"
   upstream: robonuggets/gauntlet-loop
 ---
 
@@ -27,7 +27,7 @@ You receive a goal. You return **one short prompt** ready to paste into a fresh 
 1. **Read the goal and pick the mode.** Identify whether this is **Greenfield** (`Build ...`) or **MVP Polish / Overdrive** (`Polish/Upgrade existing v1 ...`, recommended for client or brand work so the loop refines an approved foundation instead of drifting). Capture any non-negotiable brand/brief constraints, measurable metrics, or custom round cap (default is 5 rounds per piece).
 2. **Set the bar.** If the user already supplied a concrete reference (URL, repo, or local multi-file reference set such as photos + floorplans), keep it. Otherwise, offer **2 or 3 candidate bars**, one line each (include a measurable half when applicable), and **stop** until the user picks one. Do not write the prompt yet.
 3. **Write the prompt.** Emit one paste-ready block (140–210 words, plain paragraphs, no internal headings or bullet lists) with no preamble and no trailing commentary. Use `~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py` (or `<workspace>/.agents/skills/gauntlet-loop/scripts/blind_pair.py` when installed locally in a workspace).
-4. **Offer to run it.** Append one flat line right under the prompt: `I can run this here.` (For long unattended runs in a fresh session, the user can combine the prompt with `/goal`.)
+4. **Offer to run it.** Append one flat line right under the prompt: `I can run this here.` (For long unattended runs in a fresh session, combine the prompt with `/goal` and pass `"no cap"` or a higher round cap if desired.)
 
 If the user asks you to run it here, become the lead orchestrator and execute the prompt you wrote using the safeguards below.
 
@@ -64,11 +64,11 @@ Adapt the wording to the user's mode (pick greenfield *or* MVP polish) while pre
 ```
 Build [GOAL] (or: Polish and upgrade [EXISTING MVP] while preserving [NON-NEGOTIABLE CONSTRAINTS]).
 
-The bar is [BAR]. Pre-flight fetch the real reference before writing code or content; if blocked, stop and ask for another bar. Before Round 1, build a small reproducible capture or benchmark harness for comparable evidence every round.
+The bar is [BAR]. Pre-flight fetch the real reference first; if blocked, stop and ask for another bar. Before Round 1, build a small reproducible capture or benchmark harness.
 
-Split into the smallest independently judgeable pieces. Run coupled pieces sequentially with one owner; parallelize only independent pieces in isolated workspaces (share/branch). For each piece, run a Builder and fresh-context Harsh Critic via invoke_subagent; keep the Critic at least as capable as the Builder (faster models for capture helpers only). Stage single or multi-view bundles with ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py so the Critic sees only neutral option_A and option_B paths. Require a binary A/B pick (no scores), automatic fail on brief violations, and the single biggest gap; record reveal with --gap.
+Split into the smallest judgeable pieces. Run coupled pieces sequentially with one owner; parallelize independent pieces in isolated workspaces (share/branch). For each piece, launch a Builder and fresh-context Harsh Critic via invoke_subagent; keep the Critic at least as capable as the Builder (faster models for capture helpers only). Stage single or multi-view bundles with ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py so the Critic sees neutral option_A/option_B paths. Praise is useless. Require a binary A/B pick (no scores), automatic fail on brief violations, and the single biggest gap; record reveal --gap --update-report so progress updates live.
 
-On Round 2+, if the bar wins, stage Candidate(N) vs Best_So_Far with --mode regression --round N and promote only on a blind win. Stop on a blind win, after [MAX_ROUNDS: default 5] rounds, or after 2 identical gaps, returning the best candidate plus remaining gap for human sign-off. Finish with an integration gate and report via that same blind_pair.py script.
+On Round 2+, if the bar wins, stage Candidate(N) vs Best_So_Far with --mode regression --round N and promote only on a blind win. Stop on a blind win, after [MAX_ROUNDS: default 5] rounds, or after 2 identical gaps, returning the best candidate for human sign-off. Close with an integration gate.
 ```
 
 Rules for filling the template:
@@ -89,8 +89,8 @@ When executing the loop, stage every critic comparison with [scripts/blind_pair.
 2. **Stage multi-view bundle** (repeat `--bar` and `--candidate` in matching order, e.g., desktop + mobile or multiple room views):
    `python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py stage --bar ref-desktop.png --bar ref-mobile.png --candidate our-desktop.png --candidate our-mobile.png --out-dir .blind-staging --label <piece> --round <n>`
 3. **Blind hand-off:** pass **only** `option_a` / `option_b` (or `option_a_files` / `option_b_files`) from stdout to the fresh-context Critic subagent. Do **not** share the manifest path, `localhost` URLs, source paths, round count, or builder effort.
-4. **Reveal & persist gap** (pass `--force` only to intentionally overwrite an already-revealed verdict):
-   `python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py reveal --manifest <manifest> --winner <A|B> --gap "<single biggest gap>"`
+4. **Reveal & persist gap** (add `--update-report` to refresh `report.html` live after each verdict without leaking pending pairs; pass `--force` only to intentionally overwrite an already-revealed verdict):
+   `python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py reveal --manifest <manifest> --winner <A|B> --gap "<single biggest gap>" --update-report`
 5. **Blind regression guard** (Round 2+, whenever the bar wins): compare the new round against the previous best candidate using `--mode regression` (`--bar` = `best_so_far`, `--candidate` = `round_N`). Promote `round_N` to `best_so_far` **only** if it wins blind:
    `python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py stage --bar <best_so_far> --candidate <round_N> --mode regression --round <n> --out-dir .blind-staging --label <piece>`
 6. **Post-reveal HTML report** (reads frozen snapshots inside `blind/` only by default; pass `--allow-live-fallback` to read live source paths when a snapshot is missing; strictly hides unrevealed pairs and reports `skipped_invalid` manifests):

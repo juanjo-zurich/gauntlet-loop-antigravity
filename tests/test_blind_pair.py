@@ -1211,6 +1211,90 @@ class BlindPairCliTest(unittest.TestCase):
             self.assertNotIn("SYMLINK_BLIND_SECRET", html_text)
             self.assertIn("outside staging blind/ directory was blocked", html_text)
 
+    def test_reveal_update_report_refreshes_live_progress_hiding_unrevealed(self) -> None:
+        seed = _find_seed_for_candidate_slot("A")
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            out_dir = base / "staging"
+            bar = base / "bar.md"
+            cand1 = base / "cand1.md"
+            cand2 = base / "cand2.md"
+            bar.write_text("REFERENCE_TEXT", encoding="utf-8")
+            cand1.write_text("ROUND_ONE_CONTENT", encoding="utf-8")
+            cand2.write_text("SECRET_ROUND_TWO_CONTENT", encoding="utf-8")
+
+            s1 = json.loads(
+                _run_cli(
+                    "stage",
+                    "--bar",
+                    str(bar),
+                    "--candidate",
+                    str(cand1),
+                    "--label",
+                    "round-one-piece",
+                    "--round",
+                    "1",
+                    "--out-dir",
+                    str(out_dir),
+                    "--seed",
+                    str(seed),
+                ).stdout
+            )
+            s2 = json.loads(
+                _run_cli(
+                    "stage",
+                    "--bar",
+                    str(bar),
+                    "--candidate",
+                    str(cand2),
+                    "--label",
+                    "round-two-hidden",
+                    "--round",
+                    "2",
+                    "--out-dir",
+                    str(out_dir),
+                    "--seed",
+                    str(seed),
+                ).stdout
+            )
+
+            rev1_res = _run_cli(
+                "reveal",
+                "--manifest",
+                s1["manifest"],
+                "--winner",
+                "A",
+                "--gap",
+                "Fix spacing",
+                "--update-report",
+            )
+            self.assertEqual(rev1_res.returncode, 0, msg=rev1_res.stderr)
+            rev1 = json.loads(rev1_res.stdout)
+            report_path = out_dir / "report.html"
+            self.assertEqual(Path(rev1["report_path"]), report_path.resolve())
+            html_after_1 = report_path.read_text(encoding="utf-8")
+            self.assertIn("ROUND_ONE_CONTENT", html_after_1)
+            self.assertIn("Fix spacing", html_after_1)
+            self.assertNotIn("round-two-hidden", html_after_1)
+            self.assertNotIn("SECRET_ROUND_TWO_CONTENT", html_after_1)
+            self.assertIn('<div class="kpi-label">Pending Unrevealed</div><div class="kpi-value">1</div>', html_after_1)
+
+            rev2_res = _run_cli(
+                "reveal",
+                "--manifest",
+                s2["manifest"],
+                "--winner",
+                "A",
+                "--gap",
+                "Done",
+                "--update-report",
+            )
+            self.assertEqual(rev2_res.returncode, 0, msg=rev2_res.stderr)
+            html_after_2 = report_path.read_text(encoding="utf-8")
+            self.assertIn("ROUND_ONE_CONTENT", html_after_2)
+            self.assertIn("SECRET_ROUND_TWO_CONTENT", html_after_2)
+            self.assertIn('<div class="kpi-label">Pending Unrevealed</div><div class="kpi-value">0</div>', html_after_2)
+
 
 if __name__ == "__main__":
     unittest.main()

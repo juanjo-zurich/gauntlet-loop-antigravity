@@ -5,7 +5,7 @@ Subcommands:
   stage   --bar <file> [--bar <file>...] --candidate <file> [--candidate <file>...]
           --out-dir <dir> [--label <name>] [--mode vs-bar|regression]
           [--round <int>] [--seed <int>]
-  reveal  --manifest <file> --winner <A|B> [--gap <text>] [--notes <text>] [--force]
+  reveal  --manifest <file> --winner <A|B> [--gap <text>] [--notes <text>] [--force] [--update-report]
   report  --out-dir <dir> [--output <file>] [--title <text>] [--allow-live-fallback]
   clean   --out-dir <dir> [--keep-report] [--force]
 """
@@ -496,23 +496,36 @@ def _cmd_reveal(args: argparse.Namespace) -> None:
     winner_sources = _slot_sources(winner_entry)
     loser_sources = _slot_sources(loser_entry)
 
-    _emit(
-        {
-            "pair_id": manifest["pair_id"],
-            "piece": manifest["piece"],
-            "winner_slot": winner_slot,
-            "winner_role": winner_entry["role"],
-            "candidate_won": candidate_won,
-            "winner_source": winner_entry["source"],
-            "loser_source": loser_entry["source"],
-            "mode": mode,
-            "round": round_num,
-            "winner_sources": winner_sources,
-            "loser_sources": loser_sources,
-            "gap": gap,
-            "notes": notes,
-        }
-    )
+    payload: dict[str, Any] = {
+        "pair_id": manifest["pair_id"],
+        "piece": manifest["piece"],
+        "winner_slot": winner_slot,
+        "winner_role": winner_entry["role"],
+        "candidate_won": candidate_won,
+        "winner_source": winner_entry["source"],
+        "loser_source": loser_entry["source"],
+        "mode": mode,
+        "round": round_num,
+        "winner_sources": winner_sources,
+        "loser_sources": loser_sources,
+        "gap": gap,
+        "notes": notes,
+    }
+    if args.update_report:
+        out_dir = (
+            manifest_path.parent.parent
+            if manifest_path.parent.name == "sealed"
+            else manifest_path.parent
+        )
+        report_info = _generate_report(
+            out_dir,
+            out_dir / "report.html",
+            "Gauntlet Loop — Blind Evaluation Report",
+            allow_live_fallback=False,
+        )
+        payload["report_path"] = report_info["report_path"]
+
+    _emit(payload)
 
 
 def _extract_valid_reveal(manifest: Manifest) -> RevealRecord | None:
@@ -1392,12 +1405,12 @@ def _looks_like_gauntlet_staging_dir(out_dir: Path) -> bool:
     return False
 
 
-def _cmd_report(args: argparse.Namespace) -> None:
-    out_dir = Path(args.out_dir).expanduser().resolve()
-    output_path = (
-        Path(args.output).expanduser().resolve() if args.output else (out_dir / "report.html")
-    )
-    title = _sanitize_text(args.title, limit=200) or "Gauntlet Loop — Blind Evaluation Report"
+def _generate_report(
+    out_dir: Path,
+    output_path: Path,
+    title: str,
+    allow_live_fallback: bool,
+) -> dict[str, Any]:
     sealed_dir = out_dir / "sealed"
     blind_dir_entry = out_dir / "blind"
     if blind_dir_entry.is_symlink():
@@ -1405,7 +1418,6 @@ def _cmd_report(args: argparse.Namespace) -> None:
     else:
         resolved_blind = blind_dir_entry.resolve()
         blind_root = resolved_blind if _is_within_directory(resolved_blind, out_dir) else None
-    allow_live_fallback = bool(args.allow_live_fallback)
 
     revealed_entries: list[tuple[Manifest, RevealRecord]] = []
     pending_unrevealed = 0
@@ -1445,15 +1457,22 @@ def _cmd_report(args: argparse.Namespace) -> None:
     )
     _atomic_write_text(output_path, html_content)
 
-    _emit(
-        {
-            "report_path": str(output_path),
-            "revealed_count": len(revealed_entries),
-            "pending_unrevealed": pending_unrevealed,
-            "skipped_invalid": skipped_invalid,
-            "pieces": pieces,
-        }
+    return {
+        "report_path": str(output_path),
+        "revealed_count": len(revealed_entries),
+        "pending_unrevealed": pending_unrevealed,
+        "skipped_invalid": skipped_invalid,
+        "pieces": pieces,
+    }
+
+
+def _cmd_report(args: argparse.Namespace) -> None:
+    out_dir = Path(args.out_dir).expanduser().resolve()
+    output_path = (
+        Path(args.output).expanduser().resolve() if args.output else (out_dir / "report.html")
     )
+    title = _sanitize_text(args.title, limit=200) or "Gauntlet Loop — Blind Evaluation Report"
+    _emit(_generate_report(out_dir, output_path, title, bool(args.allow_live_fallback)))
 
 
 def _cmd_clean(args: argparse.Namespace) -> None:
@@ -1587,6 +1606,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "--force",
         action="store_true",
         help="Overwrite an existing reveal verdict on this manifest.",
+    )
+    reveal_parser.add_argument(
+        "--update-report",
+        action="store_true",
+        help="Regenerate <out-dir>/report.html after recording the reveal for live post-reveal progress tracking.",
     )
     reveal_parser.set_defaults(func=_cmd_reveal)
 

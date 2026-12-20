@@ -17,7 +17,7 @@ A reformed, Antigravity-native edition of the **Gauntlet Loop** skill. It turns 
 | Regression protection | None | **Blind Regression Guard** (`--mode regression`) compares `Candidate(N)` vs `Best_So_Far` when the bar wins Round 2+ |
 | Critic discipline | Unspecified model tier | Lighter models (`flash`) allowed for capture helpers only; **Critic stays at least as capable as Builder** |
 | Loop safety & hand-off | No round cap by default | Default **5-round cap per piece**, **stall detection** (2 identical gaps in a row), and best-so-far human hand-off |
-| Visual review & quality | Piece-by-piece only | **Final integration gate** + frozen-snapshot post-reveal HTML **`report`** (`skipped_invalid` tracked, unrevealed hidden) |
+| Visual review & quality | Piece-by-piece only | **Final integration gate** + live-updating post-reveal HTML **`report`** (`reveal --update-report`, `skipped_invalid` tracked, unrevealed hidden) |
 | Spec & evals | Manual markdown | **`agentskills.io` 2026** frontmatter + `evals/gauntlet-loop/` (`evals.json`, `trigger_evals.json`, `checks.py`) |
 | Packaging & setup | Manual folder copy | Cross-platform idempotent [`install.sh`](install.sh) (macOS Bash 3.2+ & Linux) |
 
@@ -70,7 +70,7 @@ In any Antigravity chat:
 1. The agent identifies Greenfield vs MVP Polish mode, offers **2–3 concrete, fetchable candidate bars**, and waits for your choice.
 2. You pick one (e.g., `"B"`).
 3. It returns a single compact prompt (140–210 words) pointing to the installed `blind_pair.py` path — or run it in place by saying `"run it here"`.
-4. For long unattended loops in a fresh session, combine the generated prompt with `/goal`.
+4. For long unattended loops in a fresh session, combine the generated prompt with `/goal` (and pass `"no cap"` if you want no round ceiling).
 
 Four filled examples (including MVP Polish v1 → v2) live in [`skills/gauntlet-loop/references/examples.md`](skills/gauntlet-loop/references/examples.md).
 
@@ -95,11 +95,12 @@ python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py stage \
   --label pricing-hero \
   --round 1
 
-# 2. After the fresh critic picks A or B, reveal and persist the gap
+# 2. After the fresh critic picks A or B, reveal, persist the gap, and refresh report.html live
 python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py reveal \
   --manifest .blind-staging/sealed/<pair_id>.json \
   --winner B \
-  --gap "Primary CTA contrast and card padding rhythm"
+  --gap "Primary CTA contrast and card padding rhythm" \
+  --update-report
 
 # 3. Blind regression guard (Round 2+ if the bar wins): compare round N vs best so far
 python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py stage \

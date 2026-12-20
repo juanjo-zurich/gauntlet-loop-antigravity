@@ -17,7 +17,7 @@ Edición adaptada y endurecida de la skill **Gauntlet Loop** para Google Antigra
 | Protección antirregresión | Ninguna | **Guardia antirregresión ciega** (`--mode regression`) que compara `Ronda N` frente al mejor candidato acumulado |
 | Disciplina de modelos | Sin especificar | Modelos ligeros (`flash`) solo para captura o apoyo; **el crítico nunca por debajo del constructor** |
 | Freno de coste y cierre | Sin límite por defecto | **Tope de 5 rondas por pieza**, **detección de estancamiento** (2 fallos iguales seguidos) y entrega del mejor candidato para validación humana |
-| Revisión visual y conjunto | Solo pieza a pieza | **Puerta final de integración** + informe HTML **`report`** sobre instantáneas congeladas (`skipped_invalid` visible, pendientes ocultos) |
+| Revisión visual y conjunto | Solo pieza a pieza | **Puerta final de integración** + informe HTML **`report`** actualizable en vivo (`reveal --update-report`, `skipped_invalid` visible, pendientes ocultos) |
 | Estándar y evals | Markdown manual | Frontmatter **`agentskills.io` 2026** + `evals/gauntlet-loop/` (`evals.json`, `trigger_evals.json`, `checks.py`) |
 | Instalación | Copia manual de carpetas | Instalador [`install.sh`](install.sh) idempotente y sin dependencias (macOS Bash 3.2+ y Linux) |
 
@@ -70,7 +70,7 @@ En cualquier chat de Antigravity:
 1. El agente detecta si es un proyecto desde cero o un pulido sobre MVP, te propone **2 o 3 referentes reales y comprobables** y espera tu elección.
 2. Eliges uno (por ejemplo, `"La B"`).
 3. Te devuelve un único prompt compacto (140–210 palabras) con la ruta instalada de `blind_pair.py` — o puedes responder `"lánzalo aquí"` para ejecutarlo en la misma sesión.
-4. Para ejecuciones largas y continuas en una sesión nueva, puedes combinar el prompt con `/goal`.
+4. Para ejecuciones largas y continuas en una sesión nueva, puedes combinar el prompt con `/goal` (y añadir `"no cap"` si no quieres tope de rondas).
 
 Tienes cuatro ejemplos completos (incluido pulido de MVP v1 → v2) en [`skills/gauntlet-loop/references/examples.md`](skills/gauntlet-loop/references/examples.md).
 
@@ -95,11 +95,12 @@ python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py stage \
   --label pricing-hero \
   --round 1
 
-# 2. Tras el veredicto binario (A o B) del crítico, revelar y guardar la brecha
+# 2. Tras el veredicto binario (A o B) del crítico, revelar, guardar la brecha y actualizar report.html en vivo
 python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py reveal \
   --manifest .blind-staging/sealed/<pair_id>.json \
   --winner B \
-  --gap "Contraste del botón principal y espaciado entre tarjetas"
+  --gap "Contraste del botón principal y espaciado entre tarjetas" \
+  --update-report
 
 # 3. Guardia antirregresión (ronda 2+ si gana el referente): ronda N vs mejor acumulado
 python3 ~/.gemini/config/skills/gauntlet-loop/scripts/blind_pair.py stage \
